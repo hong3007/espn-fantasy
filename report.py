@@ -380,16 +380,23 @@ def trade_ideas(mine, my_roster, others, sps, slots, today_sp, limits, n=TRADES,
 IR_OK = ("OUT", "SUSPENSION")  # IR 칸에 둘 수 있는 상태(예전 안내와 같은 기준)
 
 
-def ir_plan(roster, ir_slots, drops=()):
+def ir_want(roster, ir_slots):
+    """IR 칸에 둘 선수 id: 오래 빠질(복귀 늦은) OUT부터, 복귀일이 같으면 지금 IR에 있는 선수 그대로"""
+    hurt = sorted((p for p in roster if p.injuryStatus in IR_OK), key=lambda p: (-p.back_sp, p.lineupSlot != "IR"))
+    return {p.playerId for p in hurt[:ir_slots]}
+
+
+def ir_plan(roster, ir_slots, drops=(), cut=None):
     """IR 칸 관리 [(선수, 할 일, 이유)], 할 일 있는 줄 먼저.
     IR에는 오래 빠질(복귀 늦은) OUT 선수부터 둔다(벤치 자리를 오래 차지하니까). 복귀일이 같으면 지금 IR에 있는 선수를 그대로(괜히 바꾸지 않게).
-    IR 자리가 모자라 벤치에 남는 OUT 선수는 재편안이 방출하라고 했으면(drops) 방출, 아니면 기다리기."""
-    hurt = sorted((p for p in roster if p.injuryStatus in IR_OK), key=lambda p: (-p.back_sp, p.lineupSlot != "IR"))
-    want = {p.playerId for p in hurt[:ir_slots]}
+    IR 자리가 모자라 벤치에 남는 OUT 선수는 재편안이 방출하라고 했으면(drops) 방출, 아니면 기다리기.
+    cut = {복귀한 IR 선수 id: 그 선수를 빼려면 방출할 선수}(로스터가 꽉 찼을 때, analyze가 고름)"""
+    want, cut = ir_want(roster, ir_slots), cut or {}
     rows = []
     for p in roster:
         if p.lineupSlot == "IR" and p.injuryStatus not in IR_OK:
-            rows.append((p, "IR에서 빼기", "복귀함. 안 빼면 영입이 막혀요(로스터가 차 있으면 1명 방출)"))
+            rows.append((p, "IR에서 빼기", f"복귀함. 자리가 없어 {cut[p.playerId].name} 방출하고 빼기" if p.playerId in cut
+                         else "복귀함. 안 빼면 영입이 막혀요"))
         elif p.lineupSlot == "IR" and p.playerId not in want:
             rows.append((p, "IR에서 빼기", "더 오래 빠질 선수에게 자리 양보"))
         elif p.lineupSlot == "IR":
@@ -403,8 +410,8 @@ def ir_plan(roster, ir_slots, drops=()):
     return sorted(rows, key=lambda r: order[r[1]])
 
 
-def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end, final_sp, scores=(0, 0), acq=None, others=()):
-    """scores = 이번 매치업 현재 점수 (나, 상대).
+def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end, final_sp, scores=(0, 0), acq=None, others=(), bench=None):
+    """bench = 벤치 칸 수(None이면 로스터 자리 제한을 따지지 않음). scores = 이번 매치업 현재 점수 (나, 상대).
     acq = 영입 한도 NS(limit 매치업당 한도(-1이면 무제한), used 이번 매치업에 쓴 횟수, next_start 다음 매치업 시작 날짜)"""
     acq = acq or NS(limit=-1, used=0, next_start=None)
     left = max(0, acq.limit - acq.used) if acq.limit > 0 else None  # 이번 매치업에 남은 영입 횟수(None=무제한)
@@ -418,6 +425,17 @@ def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end
     active = [p for p in roster if p.lineupSlot != "IR"]
     sps = range(start, min(start + WINDOW, final_sp + 1))
     week = range(today_sp, min(week_end, final_sp) + 1)
+    # 복귀했는데 아직 IR에 있는 선수는 빼서 쓸 선수로 계산한다. IR 밖 자리(선발+벤치)가 모자라면
+    # 빠져도 선발 점수가 가장 덜 줄어드는 선수를 방출(사용자 2026-11-28: 복귀 선수 반영이 안 돼 누굴 내보낼지 모름)
+    back = [p for p in roster if p.lineupSlot == "IR" and p.injuryStatus not in IR_OK]
+    active += back
+    cut, want = {}, ir_want(roster, ir_slots)
+    for b in back[:max(0, len(roster) - len(want) - len(slots) - bench)] if bench is not None else ():
+        d = max((p for p in active if p not in back and p.playerId not in want),
+                key=lambda d: simulate([p for p in active if p is not d], sps, slots, today_sp).total)
+        cut[b.playerId] = d
+        active.remove(d)
+    roster = [p for p in roster if all(p is not d for d in cut.values())]
     base = simulate(active, sps, slots, today_sp)
     wrank = getattr(acq, "wrank", 1)  # 내 웨이버 순위(1이 가장 먼저)
     adds = rank_adds(active, roster, fas, sps, slots, today_sp, limits)
@@ -463,8 +481,8 @@ def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end
               win=win, me_sd=spread(ZERO, me_w, active), opp_sd=spread(ZERO, opp_w, opp_active) if opp_w else 0,
               active=active, acq=acq, left=left, week_of=week_of, alts=alts, wrank=wrank, stream=stream, week_end=week_end,
               # IR '방출'은 이번 주에 실제로 할 교체(재편안 이번 주·빈자리 채우기)의 방출 선수만(다음 주 교체를 지금 하라고 하지 않게)
-              ir=ir_plan(roster, ir_slots, drops={m[1].playerId for m in now} | {m[1].playerId for m in stream.moves}),
-              ir_slots=ir_slots, add_sp=add_sp,
+              ir=ir_plan(roster, ir_slots, drops={m[1].playerId for m in now} | {m[1].playerId for m in stream.moves}, cut=cut),
+              ir_slots=ir_slots, cut=cut, add_sp=add_sp,
               trades=trade_ideas(after, [p for p in roster if p.lineupSlot == "IR"] + after, others, sps, slots, today_sp, limits,
                                  keep={m[0].playerId for m in moves} | {m[1].playerId for m in stream.moves}))
 
@@ -476,7 +494,7 @@ def plan_data(a, info=lambda p: ""):
                       "p": claim_p(p, a.wrank), "w": bool(p.waiver),
                       "val": [game_value(p, sp, a.today_sp) for sp in a.sps]}
     return {"slots": list(a.slots), "days": len(a.sps), "n": len(a.week_of),"min": MIN_GAIN, "minc": MIN_CONF, "wr": a.wrank, "limits": a.limits, "my": [pack(p) for p in a.active],
-            "ir": [{"id": str(p.playerId), "pos": p.position} for p in a.roster if p.lineupSlot == "IR"],
+            "ir": [{"id": str(p.playerId), "pos": p.position} for p in a.roster if p.lineupSlot == "IR" and p not in a.active],
             "fa": [pack(p) for p in a.cands]}
 
 
@@ -872,7 +890,8 @@ def render(league_name, standings, me, box, opp, a):
 
     # 지금 할 일: 흩어진 할 일을 맨 위 한곳에(파이썬이 처음 계산한 안 기준). 같은 일은 한 번만
     irs = {p.playerId: act for p, act, _ in a.ir}
-    todo = [f"<b>{e(p.name)}</b> IR에서 빼기(먼저! 안 하면 영입이 막혀요)" for p, act, _ in a.ir if act == "IR에서 빼기"]
+    todo = [(f"<b>{e(a.cut[p.playerId].name)}</b> 방출 → " if p.playerId in a.cut else "")
+            + f"<b>{e(p.name)}</b> IR에서 빼기(먼저! 안 하면 영입이 막혀요)" for p, act, _ in a.ir if act == "IR에서 빼기"]
     this_week = [(m, alt) for m, alt, w in zip(a.moves, a.alts, a.week_of) if w == 0]
     merged = {m[1].playerId for m, _ in this_week if irs.get(m[1].playerId) == "IR에 넣기"}  # 방출 대신 IR에 넣고 영입
     todo += [f"<b>{e(p.name)}</b> IR에 넣기" for p, act, _ in a.ir if act == "IR에 넣기" and p.playerId not in merged]
@@ -1167,7 +1186,7 @@ def main():
              first=first, locked=today_sp in first and first[today_sp] <= datetime.now())
     a = analyze(me.roster, opp.roster if opp else [], fas, slots, limits, counts.get("13", 0),
                 today_sp, week_end, league.finalScoringPeriod, scores, acq,
-                others=[(t.team_name, t.roster) for t in league.teams if t is not me])
+                others=[(t.team_name, t.roster) for t in league.teams if t is not me], bench=counts.get("12", 0))
     out = HERE / "report.html"
     page = render(league.settings.name, league.standings(), me, box, opp, a)
     out.write_text(page, encoding="utf-8")

@@ -198,6 +198,12 @@ assert report.rank_adds(roster, roster, [shaky], sps, slots, 1, {}) == []
 assert all(c >= report.MIN_CONF and g > report.MIN_GAIN for *_, g, c in adds)
 a3 = report.analyze(roster + [ir], other.roster, [c2w, c3], slots, {}, 1, 1, 3, 6, scores=(0, 0))
 assert a3.win < .01 and not any("승률" in x for x in a3.acts), "190점 차는 46점으로 승률이 거의 안 오르니 1순위를 미루라고 하면 안 됨"
+# 복귀했는데 IR에 있는 선수: 선발 2 + 벤치 1이 꽉 찼으면(G1·C1·W) 빠져도 점수가 가장 덜 주는 W를 방출하고 빼라고, 계산에도 넣는다
+ab2 = report.analyze(roster + [ir], [], [], slots, {}, 1, 1, 3, 6, bench=1)
+assert ab2.cut == {"IRback": w} and ir in ab2.active and w not in ab2.active, ab2.cut
+assert ("IRback", "IR에서 빼기", "복귀함. 자리가 없어 W 방출하고 빼기") in [(p.name, act, why) for p, act, why in ab2.ir]
+assert "<b>W</b> 방출 → <b>IRback</b> IR에서 빼기" in report.render("우리리그", [me_t, other], me_t, None, None, ab2)
+assert report.analyze(roster + [ir], [], [], slots, {}, 1, 1, 3, 6, bench=2).cut == {}, "벤치 자리가 남으면 방출 없이 빼기"
 
 # 브라우저 재편안(PLAN_JS)이 파이썬 plan_moves와 같은 답인지 node로 비교. 알약 ×로 C2를 뺀 경우도 파이썬 재계산과 비교
 node = shutil.which("node")
