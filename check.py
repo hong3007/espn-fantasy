@@ -198,6 +198,21 @@ assert report.rank_adds(roster, roster, [shaky], sps, slots, 1, {}) == []
 assert all(c >= report.MIN_CONF and g > report.MIN_GAIN for *_, g, c in adds)
 a3 = report.analyze(roster + [ir], other.roster, [c2w, c3], slots, {}, 1, 1, 3, 6, scores=(0, 0))
 assert a3.win < .01 and not any("승률" in x for x in a3.acts), "190점 차는 46점으로 승률이 거의 안 오르니 1순위를 미루라고 하면 안 됨"
+# 부상 복귀 직후 3경기는 0.8배: 팀 경기 3~5일 결장 뒤 6일에 복귀(1경기) → 남은 2경기(7·8일)만. 지금 OUT이면 복귀일(9일)부터 3경기. 결장 없으면 그대로
+log = lambda *d: {"player": {"stats": [{"statSourceId": 0, "statSplitTypeId": 5, "seasonId": 2026, "scoringPeriodId": x,
+                                         "stats": {"40": 30}, "appliedTotal": 30} for x in d]}}
+rp = lambda inj="ACTIVE", back=0: NS(past=[1, 2, 3, 4, 5, 6], schedule={str(d): {} for d in (7, 8, 9, 10, 11)}, injuryStatus=inj, back_sp=back)
+for raw, x, want in ((log(1, 2, 6), rp(), {7, 8}), (log(1, 2), rp("OUT", 9), {9, 10, 11}), (log(1, 2, 3, 4, 5, 6), rp(), set()), ({}, rp(), set())):
+    report.set_return(x, raw, 2026, 7)
+    assert x.ret_sps == want, (x.ret_sps, want)
+rv = P("Ret", 30, ["PG"], sps); rv.ret_sps = {2}
+assert (report.game_value(rv, 2, 1), report.game_value(rv, 3, 1)) == (24, 30)
+# 영입·방출 계산(재편안·빈자리 채우기·승률 팁)은 다른 팀(트레이드 후보)과 무관해야 한다(사용자 2026-11-30: 트레이드는 선택일 뿐)
+key = lambda x: ([(m[0].name, m[1].name, m[2]) for m in x.moves], [(f.name, d.name, g) for f, d, g, _ in x.adds],
+                 [(m[1].name, m[2].name) for m in x.stream.moves], x.acts)
+ax = report.analyze(roster + [out], [], [c2, hurt, c4, bad], slots, {}, 1, 1, 3, 6,
+                    others=[("친구", [P("T1", 60, ["PG", "C"], sps), P("T2", 15, ["PG", "C"], sps)])])
+assert key(ax) == key(report.analyze(roster + [out], [], [c2, hurt, c4, bad], slots, {}, 1, 1, 3, 6)), "트레이드 후보가 영입 계산에 섞임"
 # 복귀했는데 IR에 있는 선수: 선발 2 + 벤치 1이 꽉 찼으면(G1·C1·W) 빠져도 점수가 가장 덜 주는 W를 방출하고 빼라고, 계산에도 넣는다
 ab2 = report.analyze(roster + [ir], [], [], slots, {}, 1, 1, 3, 6, bench=1)
 assert ab2.cut == {"IRback": w} and ir in ab2.active and w not in ab2.active, ab2.cut

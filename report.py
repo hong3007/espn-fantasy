@@ -32,6 +32,9 @@ STREAM_SPOTS = 2  # 이번 주 빈자리 채우기에 쓸 자리 수: 장기 가
 MIN_STREAM = 8    # 이번 주 선발 점수가 이보다 적게 오르는 영입은 하지 않는다(안 쓴 영입 횟수는 어차피 주말에 사라져 기준이 낮다)
 TRADES = 3        # 트레이드 제안 수(영입 다음 순위의 참고 안)
 TRADE_FAIR = .05  # 트레이드 상대가 받아들일 만한 가치 차이: 받는 선수 가치가 내주는 선수보다 5% 넘게 낮으면 안 낸다
+# 부상 복귀 직후 RETURN_N경기는 RETURN_W배로 계산(사용자 2026-11-30). 이번 시즌 매치업 1~5 실제 기록: 팀 경기 3번 이상 연속 결장 뒤
+# 1·2·3번째 경기가 평소의 90%·51%·66%(각 5~6건). ponytail: 표본이 작아 70% 대신 80%. 기록이 쌓이면 bt_return 식으로 다시 재기
+RETURN_N, RETURN_W, RETURN_MISS = 3, .8, 3
 STATUS = {"OUT": "OUT", "DAY_TO_DAY": "DTD", "SUSPENSION": "SUSP"}  # ESPN 판타지에서 쓰는 용어 그대로(사용자 요청)
 
 ICON_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
@@ -141,6 +144,7 @@ def prepare(p, raw, year, today_sp, today):
     p.dur = min(1, max(.7, 1 - (1 - gp / 82) / 2)) if gp else .9
     p.waiver = raw.get("status") == "WAIVERS"
     p.injuryStatus = p.injuryStatus or None
+    p.past = sorted(int(k) for k in p.schedule if int(k) < today_sp)  # 팀의 지난 경기 날(복귀 판단용)
     now = datetime.now()  # 이미 시작한 경기는 현재 점수에 들어가 있으니 남은 일정에서 뺀다
     p.tips = {int(k): g["date"] for k, g in p.schedule.items() if g.get("date")}  # 날짜별 경기 시작 시각(로스터 잠금 계산용, 빼기 전)
     p.schedule = {k: g for k, g in p.schedule.items() if not g.get("date") or g["date"] > now}
@@ -151,7 +155,27 @@ def prepare(p, raw, year, today_sp, today):
     if p.injuryStatus in ("OUT", "SUSPENSION"):  # 복귀일을 모르면 1주 결장으로 가정
         p.back_sp = today_sp + (max(1, (back - today).days) if back else 7)
     p.cv, p.cv_n = game_cv(raw)
+    set_return(p, raw, year, today_sp)
     return p
+
+
+def set_return(p, raw, year, today_sp):
+    """p.ret_sps = 앞으로 RETURN_W배로 계산할 경기 날(부상 복귀 뒤 첫 RETURN_N경기).
+    지금 OUT이면 복귀 뒤 RETURN_N경기 전부, 이미 복귀했으면(팀 경기 RETURN_MISS번 이상 연속 결장 뒤 뛰기 시작) 남은 만큼.
+    경기 기록(선수 카드)이 없으면 깎지 않는다"""
+    pl = raw.get("playerPoolEntry", {}).get("player") or raw.get("player", {})
+    played = {s["scoringPeriodId"] for s in pl.get("stats", []) if s.get("statSourceId") == 0 and s.get("statSplitTypeId") == 5
+              and s.get("seasonId") == year and s.get("stats", {}).get("40")}
+    miss, k = 0, None  # k = 마지막 복귀 뒤 뛴 경기 수(복귀한 적 없으면 None)
+    for sp in getattr(p, "past", ()):
+        if sp in played:
+            k, miss = 1 if miss >= RETURN_MISS else (k + 1 if k is not None else None), 0
+        else:
+            miss += 1
+    if played and miss >= RETURN_MISS:
+        k = 0  # 지금까지 결장 중(곧 복귀)
+    left = RETURN_N if p.injuryStatus == "OUT" else max(0, RETURN_N - k) if k is not None else 0
+    p.ret_sps = set(sorted(int(sp) for sp in p.schedule if int(sp) >= max(today_sp, p.back_sp))[:left])
 
 
 def game_cv(raw):
@@ -196,7 +220,8 @@ def game_value(p, sp, today_sp):
     """sp날 이 선수의 예상 점수. 경기가 없거나 부상 결장이면 0"""
     if str(sp) not in p.schedule or sp < p.back_sp:
         return 0
-    return ros(p) * (.7 if p.injuryStatus == "DAY_TO_DAY" and sp < today_sp + 3 else 1)  # ponytail: 출전 불투명은 사흘간 30% 결장
+    return (ros(p) * (.7 if p.injuryStatus == "DAY_TO_DAY" and sp < today_sp + 3 else 1)  # ponytail: 출전 불투명은 사흘간 30% 결장
+            * (RETURN_W if sp in getattr(p, "ret_sps", ()) else 1))
 
 
 def games(p, sps):
@@ -1171,6 +1196,7 @@ def main():
     logs = {c["id"]: c for c in logs["players"]}
     for p in top_fa:
         p.cv, p.cv_n = game_cv(logs.get(p.playerId, {}))
+        set_return(p, logs.get(p.playerId, {}), year, today_sp)  # FA 목록 자료엔 경기 기록이 없어 카드로 다시
     set_spread(rostered + fas)
 
     scores = ((box.home_score, box.away_score) if box.home_team is me else (box.away_score, box.home_score)) if opp else (0, 0)
