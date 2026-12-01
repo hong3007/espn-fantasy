@@ -421,7 +421,7 @@ def ir_plan(roster, ir_slots, drops=(), cut=None):
     for p in roster:
         if p.lineupSlot == "IR" and p.injuryStatus not in IR_OK:
             rows.append((p, "IR에서 빼기", f"복귀함. 자리가 없어 {cut[p.playerId].name} 방출하고 빼기" if p.playerId in cut
-                         else "복귀함. 안 빼면 영입이 막혀요"))
+                         else "복귀함 · 안 빼면 영입 불가"))
         elif p.lineupSlot == "IR" and p.playerId not in want:
             rows.append((p, "IR에서 빼기", "더 오래 빠질 선수에게 자리 양보"))
         elif p.lineupSlot == "IR":
@@ -499,12 +499,12 @@ def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end
             new = prob_above(diff + wk[0][2], sd)
             if new - win >= .1:  # 승률이 10%p 이상 오를 때만 1순위를 미루라고 권한다
                 acts.append(f"이번 매치업 승률 {win:.0%} → {new:.0%}: {wk[0][1].name} 방출 → {wk[0][0].name} 영입(+{wk[0][2]:.0f}점)"
-                            + (". 대신 재편안 1번은 건너뛰기" if left is not None and left <= len(now) else ""))  # 영입 횟수가 모자랄 때만
+                            + (" · 대신 길게 쓸 교체 1번 건너뛰기" if left is not None and left <= len(now) else ""))  # 영입 횟수가 모자랄 때만
     return NS(slots=slots, days=len(sps), sps=sps, base=base, new=simulate(after, sps, slots, today_sp),
               moves=moves, adds=adds, pos=pos, idle=idle, acts=acts, me_w=me_w, opp_w=opp_w,
               roster=roster, cands=sorted(fas, key=ros, reverse=True)[:40], today_sp=today_sp, limits=limits,
               win=win, me_sd=spread(ZERO, me_w, active), opp_sd=spread(ZERO, opp_w, opp_active) if opp_w else 0,
-              active=active, acq=acq, left=left, week_of=week_of, alts=alts, wrank=wrank, stream=stream, week_end=week_end,
+              active=active, acq=acq, left=left, week_of=week_of, alts=alts, wrank=wrank, stream=stream, week_end=week_end, week=week,
               # IR '방출'은 이번 주에 실제로 할 교체(재편안 이번 주·빈자리 채우기)의 방출 선수만(다음 주 교체를 지금 하라고 하지 않게)
               ir=ir_plan(roster, ir_slots, drops={m[1].playerId for m in now} | {m[1].playerId for m in stream.moves}, cut=cut),
               ir_slots=ir_slots, cut=cut, add_sp=add_sp,
@@ -624,13 +624,13 @@ if (typeof document !== "undefined") {
   const ex = new Set(), $ = s => document.querySelector(s);
   const card = (l, p, c) => `<div class=${c}><small>${l}</small><b>${p.n}</b><small>${p.info}</small></div>`;
   const wv = m => !m.fa.w ? "" : "<small class=wv>" + (m.fa.p < 1 ? `웨이버 ${D.wr}순위 → 영입 확률 약 ${Math.round(m.fa.p * 100)}%(가정). 실패하면 ` +
-    (m.alt ? `${m.alt.d.n} 방출 → ${m.alt.fa.n} 영입(+${m.alt.g.toFixed(0)}점)` : "그대로 두기") : "웨이버 1순위 → 신청하면 영입돼요") + "</small>";
+    (m.alt ? `${m.alt.d.n} 방출 → ${m.alt.fa.n} 영입(+${m.alt.g.toFixed(0)}점)` : "그대로 두기") : "웨이버 1순위 → 신청 시 영입") + "</small>";
   const draw = () => {
     const P = plan(ex), M = P.moves;
     $("#pills").innerHTML = M.map((m, i) => `<li class=pill><span>${i + 1}</span>${m.fa.n}` +
       `<button type=button data-id="${m.fa.id}" aria-label="${m.fa.n} 빼기">×</button></li>`).join("");
     $("#excluded").innerHTML = ex.size ? "뺀 선수: " + D.fa.filter(f => ex.has(f.id)).map(f => f.n).join(", ") : "";
-    $("#plan").innerHTML = !M.length ? (!D.n ? "<p class=lead>이번 주 영입을 다 썼어요.</p>" : ex.size ?"<p class=lead>남은 후보 없음. 새로고침하면 원래대로.</p>" : "<p class=lead>바꿀 만한 FA가 없어요. 그대로 두세요.</p>") :
+    $("#plan").innerHTML = !M.length ? (!D.n ? "<p class=lead>이번 주 영입 소진</p>" : ex.size ?"<p class=lead>남은 후보 없음 (새로고침 시 원래대로)</p>" : "<p class=lead>바꿀 FA 없음 → 그대로 유지</p>") :
       `<p class=now>${D.now}: <b>${M[0].d.n}</b> 방출 → <b class=hl>${M[0].fa.n}</b> ${M[0].fa.w ? "웨이버 신청" : "영입"}${D.due || ""}</p>` +
       `<p class=lead>${D.days}일 선발 점수 <b>${P.base.toFixed(0)}</b> → <b>${P.after.toFixed(0)}</b>점${M.some(m => m.fa.w) ? "(웨이버 성공 시)" : ""}</p>` +
       "<ol class=moves>" + M.map((m, i) => `<li><span class=when>${D.when[i]}</span><div class=pair>${card("방출", m.d, "out")}` +
@@ -646,7 +646,7 @@ if (typeof document !== "undefined") {
     $("#plan").innerHTML = "<p class=lead>다시 계산 중…</p>";
     setTimeout(() => {
       try { draw(); $("#pills button")?.focus(); }
-      catch (err) { $("#plan").innerHTML = "<p class=lead>계산 오류. 새로고침해 주세요.</p>"; }
+      catch (err) { $("#plan").innerHTML = "<p class=lead>계산 오류 → 새로고침</p>"; }
       busy = false;
     }, 30);
   });
@@ -684,16 +684,16 @@ if (typeof document !== "undefined" && location.protocol.startsWith("http")) {
   const poll = async () => {  // '지금 새로 만들기'를 누른 뒤 15초마다 확인해 새 리포트가 올라오면 바로 바꾼다(최대 6분)
     if (polling) return;
     polling = Date.now();
-    msg.textContent = "GitHub에서 제출하면 1~2분 뒤 자동으로 새 리포트로 바뀌어요…";
+    msg.textContent = "GitHub에서 제출 → 1~2분 뒤 새 리포트로 자동 전환…";
     while (Date.now() - polling < 6 * 60e3) {
       await new Promise(r => setTimeout(r, 15e3));
       try { if (await newer()) { location.reload(); return; } } catch (err) {}
     }
     polling = 0;
-    msg.innerHTML = "아직 새 리포트가 없어요. GitHub에서 제출했는지 확인해 주세요. " + mk;
+    msg.innerHTML = "새 리포트 아직 없음 · GitHub 제출 여부 확인 " + mk;
   };
   btn.hidden = false;
-  if (stale()) msg.innerHTML = "4시간 넘게 새 리포트가 없어요. 자동 실행(매시간 시도)을 GitHub가 늦추거나 건너뛴 것 같아요. " + mk;
+  if (stale()) msg.innerHTML = "4시간 넘게 새 리포트 없음 · GitHub 자동 실행(매시간) 지연·누락 추정 " + mk;
   msg.addEventListener("click", e => { if (e.target.closest("a.mk")) poll(); });
   document.addEventListener("visibilitychange", async () => {  // GitHub 탭에서 돌아오면 바로 한 번 확인
     if (polling && !document.hidden) try { if (await newer()) location.reload(); } catch (err) {}
@@ -702,9 +702,9 @@ if (typeof document !== "undefined" && location.protocol.startsWith("http")) {
     btn.disabled = true; msg.textContent = "확인하는 중…";
     try {
       if (await newer()) { location.reload(); return; }
-      msg.innerHTML = (stale() ? "더 새로운 리포트가 아직 없어요. 자동 실행이 늦어졌을 수 있어요. "
-                               : "이미 최신이에요. 매시간 새로 만들기를 시도하지만 GitHub 사정으로 늦어질 수 있어요. 지금 바로 필요하면 ") + mk;
-    } catch (err) { msg.textContent = "확인하지 못했어요. 인터넷 연결을 확인해 보세요."; }
+      msg.innerHTML = (stale() ? "새 리포트 아직 없음 · 자동 실행 지연 가능 "
+                               : "이미 최신 · 매시간 자동 갱신(GitHub 사정으로 지연 가능) · 바로 필요하면 ") + mk;
+    } catch (err) { msg.textContent = "확인 실패 → 인터넷 연결 확인"; }
     btn.disabled = false;
   });
 }
@@ -739,6 +739,7 @@ h2{font-size:1.1rem;margin:40px 0 10px}
 .todo li{margin:8px 0}
 summary{cursor:pointer;margin-top:28px}
 summary h2{display:inline;margin:0}
+details[open]>summary{margin-bottom:10px}
 .lead{margin-bottom:12px}
 .lead b{font:700 1.15em var(--num)}
 .note{color:var(--muted);font-size:.82rem;margin-top:8px}
@@ -792,6 +793,16 @@ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 0 rgb
 .tag.short{background:var(--ball);border-color:var(--ball);color:var(--on-ball)}
 .tag.spare{background:var(--spare);border-color:var(--spare);color:var(--bg)}
 .tag.out{color:var(--bad)}
+.sum{margin-top:20px}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.day{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.day.today{border-left:4px solid var(--ball)}
+.dh{font:700 .95rem var(--num);margin-bottom:6px}
+.lu{list-style:none;margin:0;padding:0;font-size:.85rem}
+.lu li{display:grid;grid-template-columns:34px 1fr;gap:6px;padding:2px 0}
+.lu span{color:var(--muted);font:600 .8rem var(--num)}
+.lu .be{border-top:1px solid var(--line);margin-top:4px;padding-top:4px;color:var(--muted)}
+.sum .quota{margin:8px 0 0}
 .score{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;background:var(--surface);
 border:1px solid var(--line);border-radius:8px;padding:18px 16px;text-align:center}
 .team{font-weight:600}
@@ -810,7 +821,6 @@ border:1px solid var(--line);border-radius:8px;padding:18px 16px;text-align:cent
 .n{font:600 1.05rem var(--num);text-align:right}
 .n small{display:block;font:400 .72rem var(--text);color:var(--muted)}
 .n.gain{font-size:1.15rem}
-.tags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .std .row{grid-template-columns:28px 1fr 72px 64px}
 .std .row.me{border-left:4px solid var(--ball);font-weight:700}
 .method{color:var(--muted);font-size:.85rem;padding-left:20px}
@@ -827,8 +837,6 @@ h2{margin-top:28px}
 .arrow{display:none}
 .when{grid-column:1/-1}
 .row{grid-template-columns:1fr 44px 48px 64px;gap:8px;padding:10px 12px}
-.tags{flex-direction:column;align-items:flex-end}
-.row .tag{white-space:normal;text-align:center}
 .std .row{grid-template-columns:24px 1fr 60px 56px}
 .final{font-size:2rem}}
 """
@@ -840,6 +848,7 @@ def render(league_name, standings, me, box, opp, a):
     tag = lambda text, kind="": f'<span class="tag {kind}">{e(text)}</span>'
     season = lambda avg, gp: f"{avg:.1f}점({gp}경기)" if gp else "기록 없음"
     surname = lambda p: e(p.name.split(" ", 1)[-1])
+    fold = lambda title, body: f"<details><summary><h2>{title}</h2></summary>{body}</details>\n"
     swap = {d.playerId: f for f, d, *_ in a.moves}  # 방출 선수 → 그 자리에 영입할 선수
     ins, outs = {f.playerId for f in swap.values()}, set(swap)
 
@@ -866,40 +875,40 @@ def render(league_name, standings, me, box, opp, a):
     note = ""
     quota = ""  # 영입 한도 안내: 재편안 바로 위에 크게(남은 횟수가 0이면 빨간색)
     if a.acq.limit > 0:
-        sub = "다 썼어요. " if a.left == 0 else ""
-        sub += (f"{n0.month}/{n0.day}(월) 오후(한국)에 {a.acq.limit}회로 초기화" if n0 else "월요일 오후(한국)에 초기화")
+        sub = "소진 · " if a.left == 0 else ""
+        sub += (f"{n0.month}/{n0.day}(월) 오후(한국) {a.acq.limit}회로 초기화" if n0 else "월요일 오후(한국)에 초기화")
         if a.acq.used > a.acq.limit:
-            sub += " ESPN 기록상 한도보다 많이 영입했어요. 실제 한도가 다르면 알려 주세요."
-        quota = (f'<div class="quota{" zero" if a.left == 0 else ""}"><p class=q-main>이번 매치업 영입 <b>{a.left}회 남음</b> '
+            sub += " · ESPN 기록상 한도 초과 영입 → 실제 한도 확인 필요"
+        quota = (f'<div class="quota{" zero" if a.left == 0 else ""}"><p class=q-main>영입 <b>{a.left}회 남음</b> '
                  f'<span>({a.acq.used}회 사용 / 한도 {a.acq.limit}회)</span></p><p class=q-sub>{e(sub)}</p></div>')
-    note += "웨이버 결과가 나온 뒤 새로 만들면 더 정확해요."
+    note += "웨이버 결과 후 새로 만들면 더 정확"
 
     # 이번 매치업 빈자리 채우기: 선발 자리가 비는 날에 경기가 있는 FA를 그날 데려온다(날짜는 미국 기준)
     def kst(sp):  # 그날 첫 NBA 경기 시작(한국 시간) = 로스터 잠금 = 영입 마감
         t = getattr(a.acq, "first", {}).get(sp)
         return f"한국 {t.month}/{t.day}({'월화수목금토일'[t.weekday()]}) {t.hour}:{t.minute:02d}" if t else ""
 
-    def day(sp):
+    def dl(sp):  # 미국 경기일 글자
         d = n0 - timedelta(days=a.week_end + 1 - sp) if n0 else None
-        return ((f"{d.month}/{d.day} {'월화수목금토일'[d.weekday()]}" if d else ("오늘" if sp == a.today_sp else f"{sp - a.today_sp}일 뒤"))
-                + (f"<small>{kst(sp)}까지 영입</small>" if kst(sp) else ""))
+        return f"{d.month}/{d.day} {'월화수목금토일'[d.weekday()]}" if d else ("오늘" if sp == a.today_sp else f"{sp - a.today_sp}일 뒤")
+    day = lambda sp: dl(sp) + (f"<small>{kst(sp)}까지 영입</small>" if kst(sp) else "")
     card = lambda l, p, c: f"<div class={c}><small>{l}</small><b>{e(p.name)}</b><small>{poss(p)} {e(p.proTeam)} {status(p)}</small></div>"
     st = a.stream
     if st.moves:
-        first = f"재편안 이번 주 영입 {st.now}번 뒤, " if st.now else ""
-        stream = (f"<h2>이번 매치업 빈자리 채우기</h2><p class=lead>{first}남는 영입 {len(st.moves)}번으로 빈 선발 자리 채우기: "
+        first = f"길게 쓸 교체 {st.now}번 후 · " if st.now else ""
+        stream = fold("이번 주 단기 영입", f"<p class=lead>{first}남는 영입 {len(st.moves)}번 사용: "
                   f"<b>{st.base:.0f}</b> → <b>{st.total:.0f}</b>점(+{st.total - st.base:.0f})</p>"
-                  "<p class=note>날짜는 미국 경기일, 그 아래는 한국 시간 영입 마감(그날 첫 경기에 로스터 잠김, 늦으면 다음 날부터 뜀)</p><ol class=moves>"
+                  "<p class=note>날짜 = 미국 경기일 · 아래 = 한국 시간 영입 마감(그날 첫 경기에 잠김, 늦으면 다음 날부터 출전)</p><ol class=moves>"
                   + "".join(f"<li><span class=when>{day(sp)}</span><div class=pair>{card('방출', d, 'out')}<span class=arrow aria-hidden=true>→</span>"
                             f"{card('영입', f, 'in')}</div><span class=gain>+{g:.0f}<small>{n}경기 뜀</small></span></li>" for sp, d, f, n, g in st.moves)
-                  + "</ol><p class=note>며칠만 쓰고 다시 바꾸는 줄도 있어요. 처음 내보낸 선수는 돌아오지 않아요.</p>")
+                  + "</ol><p class=note>며칠만 쓰고 다시 바꾸는 줄 있음 · 처음 방출한 선수는 안 돌아옴</p>")
     else:  # 할 일이 없으면 칸 자체를 숨긴다(맨 위 '지금 할 일'이 정리)
         alt = getattr(st, "alt", None)
         stream = ""
         if a.left != 0 and alt and alt.moves:
-            stream = (f"<h2>이번 매치업 빈자리 채우기</h2><p class=lead>내보낼 만한 선수가 없어요. 가장 약한 {e(alt.moves[0][1].name)}도 FA보다 나아요.</p>"
-                      f"<p class=note>참고: {e(alt.moves[0][1].name)} 자리를 돌려 쓰면(영입 {len(alt.moves)}번) +{alt.total - alt.base:.0f}점, "
-                      "대신 그 선수를 잃어요.</p>")
+            stream = fold("이번 주 단기 영입", f"<p class=lead>방출할 선수 없음 (가장 약한 {e(alt.moves[0][1].name)}도 FA보다 나음)</p>"
+                      f"<p class=note>참고: {e(alt.moves[0][1].name)} 자리 돌려 쓰기(영입 {len(alt.moves)}번) → +{alt.total - alt.base:.0f}점, "
+                      "단 그 선수 잃음</p>")
     extra = f"<ul class=extra>{''.join(f'<li>{e(x)}</li>' for x in a.acts)}</ul>" if a.acts else ""
     # IR 관리: 부상 선수가 있을 때만
     ir = ""
@@ -907,16 +916,16 @@ def render(league_name, standings, me, box, opp, a):
         back = lambda p: (f"{d.month}/{d.day} 복귀 예정" if (d := getattr(p, "expected_return_date", None)) else "")
         unknown = any(p.injuryStatus in IR_OK and not getattr(p, "expected_return_date", None) for p, _, _ in a.ir)
         keep_ir = [p for p, act, _ in a.ir if act == "IR 유지"]
-        ir = (f"<h2>IR 관리</h2><p class=note>IR 칸 {a.ir_slots}개 · 복귀가 늦은 OUT부터 IR에"
+        ir = fold("IR 관리", f"<p class=note>IR 칸 {a.ir_slots}개 · 복귀가 늦은 OUT부터 IR에"
               + (" · 복귀일 미정은 1주로 계산" if unknown else "") + "</p><ul class=extra>"
               + "".join(f"<li><b>{act}</b> {e(p.name)} <small>{status(p)} {back(p)}</small>{' — ' + why if why else ''}</li>"
                         for p, act, why in a.ir if act != "IR 유지")
-              + (f"<li><b>IR 유지</b> {', '.join(e(p.name) for p in keep_ir)}</li>" if keep_ir else "") + "</ul>\n")
+              + (f"<li><b>IR 유지</b> {', '.join(e(p.name) for p in keep_ir)}</li>" if keep_ir else "") + "</ul>")
 
     # 지금 할 일: 흩어진 할 일을 맨 위 한곳에(파이썬이 처음 계산한 안 기준). 같은 일은 한 번만
     irs = {p.playerId: act for p, act, _ in a.ir}
     todo = [(f"<b>{e(a.cut[p.playerId].name)}</b> 방출 → " if p.playerId in a.cut else "")
-            + f"<b>{e(p.name)}</b> IR에서 빼기(먼저! 안 하면 영입이 막혀요)" for p, act, _ in a.ir if act == "IR에서 빼기"]
+            + f"<b>{e(p.name)}</b> IR에서 빼기(먼저! 안 하면 영입 불가)" for p, act, _ in a.ir if act == "IR에서 빼기"]
     this_week = [(m, alt) for m, alt, w in zip(a.moves, a.alts, a.week_of) if w == 0]
     merged = {m[1].playerId for m, _ in this_week if irs.get(m[1].playerId) == "IR에 넣기"}  # 방출 대신 IR에 넣고 영입
     todo += [f"<b>{e(p.name)}</b> IR에 넣기" for p, act, _ in a.ir if act == "IR에 넣기" and p.playerId not in merged]
@@ -935,7 +944,7 @@ def render(league_name, standings, me, box, opp, a):
         todo += [f"<b>{e(d.name)}</b> 방출 → <b>{e(f.name)}</b> 영입 (이번 매치업 +{g:.0f}점)" + (f" · 마감 {kst(sp)}" if kst(sp) else "")
                  for sp, d, f, n, g in sm if sp == sm[0][0]]
         if any(m[0] != sm[0][0] for m in sm):
-            todo.append("다음 날짜 교체는 아래 '빈자리 채우기' 표")
+            todo.append("다음 날짜 교체 → 아래 '이번 주 단기 영입'")
     for p in a.active:  # 선발 자리의 DTD: 경기 전에 출전 확인
         if p.injuryStatus == "DAY_TO_DAY" and p.lineupSlot not in ("BE", "IR"):
             nxt = min(map(int, p.schedule), default=None)
@@ -944,25 +953,23 @@ def render(league_name, standings, me, box, opp, a):
                         + "경기 전 출전 확인, 못 뛰면 벤치와 교체")
     if a.acts:
         todo.append("(선택) " + e(a.acts[0]))
-    if a.trades:
-        todo.append(f"(선택) 트레이드 제안 {len(a.trades)}개 — 아래")
     wait = [f"{e(p.name)}({'IR' if act == 'IR 유지' else 'OUT, 벤치'})" for p, act, _ in a.ir if act in ("IR 유지", "벤치에서 기다리기")]
     foot = ((f"<p class=note>그대로 두기: {', '.join(wait)}</p>" if wait else "")
             + (f"<p class=note>이번 매치업 승률 {a.win:.0%}</p>" if a.win is not None and a.win < .1 and not a.acts else ""))
-    todo_html = (f"<h2>지금 할 일</h2><ol class=todo>{''.join(f'<li>{x}</li>' for x in todo) or '<li>할 일 없음. 그대로 두세요.</li>'}</ol>"
+    todo_html = (f"<h2>지금 할 일</h2><ol class=todo>{''.join(f'<li>{x}</li>' for x in todo) or '<li>할 일 없음 → 그대로 유지</li>'}</ol>"
                  + foot)
 
     # 트레이드 제안: 재편안(FA 영입)을 다 한 뒤 기준, 친구 팀과 1:1
     if a.trades:
         vs = opp.team_name if opp else None  # 이번 매치업 상대 팀이면 표시
-        trade = (f"<p class=lead>재편안 다음 단계. 가치가 비슷한(차이 {TRADE_FAIR:.0%} 이내) 1:1 트레이드, 내 점수가 많이 오르는 순</p><ol class=moves>"
+        trade = (f"<p class=lead>길게 쓸 교체 다음 단계 · 가치 비슷한(차이 {TRADE_FAIR:.0%} 이내) 1:1 트레이드, 내 이득 큰 순</p><ol class=moves>"
                  + "".join(f"<li><span class=when>{e(name)}{'<small>이번 주 상대</small>' if name == vs else ''}</span>"
                            f"<div class=pair>{card('보내기', x, 'out')}<span class=arrow aria-hidden=true>⇄</span>"
                            f"{card('받기', y, 'in')}</div><span class=gain>+{g:.0f}<small>{a.days}일 선발 점수</small></span></li>"
                            for g, x, y, name in a.trades)
                  + "</ol><p class=note>가치: "
                  + ", ".join(f"{e(x.name)} {ros(x):.1f} / {e(y.name)} {ros(y):.1f}" for _, x, y, _ in a.trades)
-                 + " · 공개 페이지라 친구들도 볼 수 있어요</p>")
+                 + " · 공개 페이지(친구들도 열람 가능)</p>")
     else:
         trade = "<p class=lead>추천할 트레이드 없음</p>"
 
@@ -988,6 +995,31 @@ def render(league_name, standings, me, box, opp, a):
            else "<p class=open>더 나은 FA 없음</p>") + "</div>"
         for r in a.pos)
 
+    # 매치업 선발(퀵라인업): 지금 로스터(IR 칸 제외) 그대로, 남은 날마다 최적 배치. 영입·방출 반영 전
+    cur = [p for p in me.roster if p.lineupSlot != "IR"]
+
+    def quick(sp):
+        today = sp == a.today_sp
+        head = f"<div class=\"day{' today' if today else ''}\"><p class=dh>{dl(sp)}{' · 오늘' if today and n0 else ''}</p><ul class=lu>"
+        playing = [(p, v) for p in cur if (v := game_value(p, sp, a.today_sp)) > 0]
+        # 오늘 이미 시작한 경기는 일정에서 빠져 있다(prepare) → '쉼'이 아니라 '시작'(경기마다 잠겨 못 바꿈)
+        ids = {p.playerId for p, _ in playing}
+        go = [e(p.name) for p in cur if today and p.playerId not in ids and (t := p.tips.get(sp)) and t <= datetime.now()]
+        go_row = f"<li class=be><span>시작</span>{', '.join(go)}</li>" if go else ""
+        if not playing:
+            return head + f"<li>경기 없음</li>{go_row}</ul></div>"
+        _, assign = best_lineup([(v, p.eligibleSlots) for p, v in playing], a.slots)
+        on = {playing[j][0].playerId for j in assign if j is not None}
+        rows = "".join(f"<li><span>{sl}</span>{e(playing[j][0].name) if j is not None else '—'}</li>" for sl, j in zip(a.slots, assign))
+        bench = [e(p.name) for p, _ in playing if p.playerId not in on]
+        rest = [e(p.name) for p in cur if p.playerId not in ids and e(p.name) not in go]
+        return (head + rows + (f"<li class=be><span>벤치</span>{', '.join(bench)}</li>" if bench else "") + go_row
+                + f"<li class=be><span>쉼</span>{', '.join(rest) or '—'}</li></ul></div>")
+    quick_html = "".join(quick(sp) for sp in a.week)
+    if quick_html:
+        quick_html = ("<h2>매치업 선발 (지금 로스터 그대로)</h2><div class=days>" + quick_html + "</div><p class=note>날짜 = 미국 경기일 · "
+                      "벤치 = 경기 있지만 자리 없음 · 시작 = 이미 시작(못 바꿈) · 쉼 = 경기 없음·결장</p>")
+
     # 이번 주 매치업
     if box and opp and a.opp_w:
         home = box.home_team is me
@@ -1001,29 +1033,16 @@ def render(league_name, standings, me, box, opp, a):
         match = (f"<div class=score>{side(me, my_s, a.me_w, mf, mf >= of, a.me_sd)}"
                  f"<p class=vs>내 승률<br><b class=pct>{a.win:.0%}</b></p>"
                  f"{side(opp, op_s, a.opp_w, of, of > mf, a.opp_sd)}</div>"
-                 "<p class=note>남은 예상 = 매치업이 끝날 때까지, 아직 시작하지 않은 경기를 매일 가장 좋은 선발로 뛴다고 볼 때 점수.</p>")
+                 "<p class=note>남은 예상 = 남은 경기를 매일 가장 좋은 선발로 뛸 때 점수</p>")
     else:
-        match = "<p>이번 매치업은 상대가 없어요(BYE).</p>"
-
-    # 내 선수
-    def roster_tags(p):
-        g, st = games(p, a.sps), a.base.starts[p.playerId]
-        t = tag(f"방출 → {swap[p.playerId].name.split(' ', 1)[-1]}", "out") if p.playerId in swap else ""
-        t += tag("IR") if p.lineupSlot == "IR" else ""
-        t += tag("벤치 많음") if p.lineupSlot != "IR" and g >= 3 and st <= g / 2 else ""
-        return t + status(p)
-    roster = "".join(
-        f"<li class=row>{who(p)}<p class=n>{p.est:.1f}<small>±{p.se:.0f}</small></p>"
-        f"<p class=n>{'-' if p.lineupSlot == 'IR' else f'{a.base.starts[p.playerId]}/{games(p, a.sps)}'}</p>"
-        f"<p class=tags>{roster_tags(p)}</p></li>" for p in sorted(me.roster, key=lambda p: p.est, reverse=True))
-    roster_head = f"<li class='row head'><span>선수</span><span>경기당 추정</span><span>{a.days}일 선발/경기</span><span>상태</span></li>"
+        match = "<p>이번 매치업 상대 없음(BYE)</p>"
 
     # 영입 후보
     fa_rows = "".join(
         f"<li class=row>{who(f)}<p class=n>{f.est:.1f}<small>±{f.se:.0f}</small></p><p class=n>{games(f, a.sps)}</p>"
         f"<p class='n gain'>+{g:.0f}<small>{surname(d)} 대신<br>확실 {c:.0%}</small></p></li>" for f, d, g, c in a.adds[:8])
     fa_head = f"<li class='row head'><span>선수</span><span>경기당 추정</span><span>{a.days}일 경기</span><span>순증가</span></li>"
-    fas = f"<ul class=rows>{fa_head}{fa_rows}</ul>" if a.adds else "<p>바꿀 만한 FA가 없어요.</p>"
+    fas = f"<ul class=rows>{fa_head}{fa_rows}</ul>" if a.adds else "<p>바꿀 FA 없음</p>"
 
     std = "".join(
         f"<li class='row{' me' if t is me else ''}'><span>{i}</span><span>{e(t.team_name)}</span>"
@@ -1048,37 +1067,34 @@ def render(league_name, standings, me, box, opp, a):
 <p class=date>최근 업데이트 <b>{now.month}월 {now.day}일 {now.hour:02d}:{now.minute:02d}</b> <span id=ago></span> <button type=button id=upd hidden>새 리포트 확인</button></p></header>
 <p id=updmsg class=note role=status></p>
 
+<section class=sum aria-label="이번 매치업">{match}{quota}</section>
 {todo_html}
-{quota}{stream}
-<h2>재편안 (3주 기준)</h2><div id=plan aria-live=polite></div><ul id=pills class=pills></ul><p class=note>알약 = 영입 순서. 다른 팀이 데려간 선수는 × (위 '지금 할 일'에는 반영 안 됨, 새로고침하면 원래대로)</p><p id=excluded class=note></p><p class=note>{note}</p>{extra}
-{ir}<h2>트레이드 제안</h2>{trade}
+{quick_html}
+{stream}<details><summary><h2>길게 쓸 선수 교체 (3주 기준)</h2></summary><div id=plan aria-live=polite></div><ul id=pills class=pills></ul><p class=note>다른 팀이 데려간 선수 → × 누르면 재계산(위 '지금 할 일'엔 미반영, 새로고침 시 원래대로)</p><p id=excluded class=note></p><p class=note>{note}</p>{extra}</details>
+{ir}{fold("트레이드 제안 (선택)", trade)}
 <script>{script}</script>
 <script>{UPD_JS}</script>
 
 <details><summary><h2>포지션 구성</h2></summary><div class=board>{board}</div>
-<p class=note>숫자는 그 포지션을 뛸 수 있는 내 선수 수예요(재편 후 바뀌면 → 표시). 여러 포지션 선수는 칸마다 나오고, 진한 이름은 주 포지션,
-+는 처음 재편안의 영입, −는 방출이에요(위에서 ×로 바꾼 재편안은 여기 반영되지 않아요). 재편안이 인원을 늘리는 포지션은 부족 → 적정,
-줄이는 포지션은 과다 → 적정, 건드리지 않는 포지션은 유지예요. 보강 효과는 그 포지션 FA 중 가장 좋은 선수를 데려왔을 때 {a.days}일 선발 점수가 오르는 양이에요.
-지금은 선발 {len(a.slots)}자리 중 하루 평균 {a.idle:.1f}자리가 비어요(그날 경기 있는 선수가 모자람). 그래서 실력이 비슷하면 경기 수 많은 선수가 유리하고, 영입 순위에 반영돼 있어요.</p></details>
-
-<h2>이번 매치업</h2>{match}
-
-<details><summary><h2>내 선수</h2></summary><ul class=rows>{roster_head}{roster}</ul></details>
+<p class=note>숫자 = 그 포지션을 뛸 수 있는 내 선수 수. 진한 이름 = 주 포지션, + 영입, − 방출. 부족/과다 → 적정 = 영입·방출로 맞춤. 보강 효과 = 그 포지션 최고 FA를 데려왔을 때 {a.days}일 선발 점수 증가.
+선발 {len(a.slots)}자리 중 하루 평균 {a.idle:.1f}자리 빔</p></details>
 
 <details><summary><h2>영입 후보</h2></summary>{fas}</details>
 
 <details><summary><h2>리그 순위</h2></summary><ul class="rows std">{std}</ul></details>
 
 <details><summary><h2>계산 방법</h2></summary><ul class=method>
-<li>경기당 추정: 올 시즌 평균을 작년 평균과 ESPN 예상 쪽으로 보정해요. 올 시즌 {K}경기를 뛰면 반반이라, 시즌 초 몇 경기로 튀는 숫자를 줄여 줘요. 다만 5경기 넘게 뛰었는데 작년과 차이가 우연으로 보기 힘들 만큼 크면(역할이 바뀐 선수) 작년 기록을 거의 안 믿어요.</li>
-<li>출전율: ESPN 예상 출전 경기 ÷ 82(정규시즌 경기 수)에서 빠지는 비율의 절반만 반영해요(예: 66경기 예상이면 90%). 지금 뛰는 선수가 앞으로 3주 안에 빠질 가능성은 시즌 전체보다 낮아서예요. ESPN 예상이 없으면 작년 출전 경기로 계산해요.</li>
-<li>선발 점수: 날마다 실제 NBA 일정에서 경기가 있는 선수를 선발 {len(a.slots)}자리에 가장 높게 배치한 합이에요. OUT 선수는 복귀 예정일까지 0점.</li>
-<li>순증가: 그 선수를 영입하고 방출 대상을 내보냈을 때 {a.days}일 선발 점수 차이. 방출 대상은 장기 가치(경기당 추정 × 출전율)가 더 낮은 선수만 골라요.</li>
-<li>확실도: 교체로 선발 경기가 늘고 주는 선수들의 경기별 점수 흔들림(작년·올해 경기 기록)과 경기당 추정의 오차(± 숫자)로, 순증가가 0보다 클 확률을 계산해요. 순증가 {MIN_GAIN}점 이하이거나 확실도 {MIN_CONF:.0%} 미만인 근소한 교체는 영입 한도만 쓰게 되니 추천하지 않아요.</li>
-<li>웨이버: 내 웨이버 순위는 {a.wrank}번째예요. 앞선 팀마다 {WAIVER_Q:.0%} 확률로 같은 선수를 신청한다고 가정해 영입 확률을 계산해요(가정값). 신청이 실패해도 영입 횟수는 줄지 않으니 순위는 순증가대로 두고, 실패했을 때 할 대안을 함께 보여 줘요. 웨이버를 따내면 순위가 맨 뒤로 가서 재편안에 웨이버는 한 명만 넣어요.</li>
-<li>빈자리 채우기: 재편안의 이번 주 교체를 먼저 한 로스터에서, 가치가 가장 낮은 {STREAM_SPOTS}명의 자리를 선발 자리가 비는 날에 경기가 있는 FA로 바꿔 가며 이번 매치업 선발 점수를 가장 많이 올리는 순서를 골라요. 남는 영입 횟수만 써요. 한 번에 하나씩 고르는 방식이라 완벽한 최적은 아니에요.</li>
-<li>트레이드 제안: 재편안의 FA 영입을 다 한 로스터에서, 내 선수 1명과 친구 팀 선수 1명을 바꿨을 때 두 선수 가치 차이가 {TRADE_FAIR:.0%} 이내(친구가 받아 줄 만한 수준)이고 내 선발 점수가 {MIN_GAIN}점 넘게 오르는 안을, 내 점수가 많이 오르는 순으로 보여 줘요. 친구가 실제로 받을지는 몰라요.</li>
-<li>승률: 현재 점수 + 남은 예상과, 남은 선발 경기의 흔들림으로 계산해요. 80% 범위는 예상 최종이 열 번 중 여덟 번 들어가는 구간이에요.</li>
+<li>경기당 추정: 올 시즌 평균을 작년 평균·ESPN 예상 쪽으로 보정. 올 시즌 {K}경기면 반반 → 시즌 초 튀는 숫자 완화. 5경기 넘게 뛰고 작년과 차이가 우연 이상으로 크면(역할 변화) 작년 기록 거의 무시</li>
+<li>출전율: ESPN 예상 출전 경기 ÷ 82에서 빠지는 비율의 절반만 반영(예: 66경기 예상 → 90%). 이유: 앞으로 3주 결장 가능성은 시즌 전체보다 낮음. ESPN 예상 없으면 작년 출전 경기 사용</li>
+<li>선발 점수: 날마다 실제 NBA 일정상 경기 있는 선수를 선발 {len(a.slots)}자리에 최고점으로 배치한 합. OUT 선수는 복귀 예정일까지 0점</li>
+<li>순증가: 그 선수 영입 + 방출 대상 방출 시 {a.days}일 선발 점수 차이. 방출 대상 = 장기 가치(경기당 추정 × 출전율)가 더 낮은 선수만</li>
+<li>확실도: 경기별 점수 흔들림(작년·올해 기록)과 경기당 추정 오차(±)로 계산한, 순증가가 0보다 클 확률. 순증가 {MIN_GAIN}점 이하 또는 확실도 {MIN_CONF:.0%} 미만 → 추천 제외(영입 한도만 소모)</li>
+<li>웨이버: 내 웨이버 순위 {a.wrank}번째. 앞선 팀마다 {WAIVER_Q:.0%} 확률로 같은 선수 신청 가정 → 영입 확률 계산(가정값). 실패해도 영입 횟수 유지 → 순서는 순증가대로, 실패 시 대안 함께 표시. 웨이버 성공 시 순위 맨 뒤 → 웨이버는 1명만</li>
+<li>길게 쓸 선수 교체: {a.days}일 선발 점수 기준. 한 주 경기 수에만 휘둘리지 않게 길게 보고 보유 선수 교체</li>
+<li>이번 주 단기 영입: 길게 쓸 교체 중 이번 주 몫을 먼저 반영한 로스터에서, 가치 최하위 {STREAM_SPOTS}명 자리를 선발 빈 날 경기 있는 FA로 돌려 쓰기. 남는 영입 횟수만 사용. 하나씩 고르는 방식이라 완벽한 최적은 아님</li>
+<li>매치업 선발: 지금 로스터(IR 칸 제외) 그대로, 날마다 선발 칸 최고점 배치. 영입·방출 반영 전 기준</li>
+<li>트레이드 제안: 길게 쓸 교체를 다 한 로스터에서 친구 팀과 1:1. 두 선수 가치 차이 {TRADE_FAIR:.0%} 이내 + 내 선발 점수 {MIN_GAIN}점 넘게 증가하는 안만, 내 이득 큰 순. 친구 수락 여부는 모름</li>
+<li>승률: 현재 점수 + 남은 예상, 남은 선발 경기 흔들림으로 계산. 80% 범위 = 예상 최종이 10번 중 8번 들어가는 구간</li>
 </ul></details></main></body></html>"""
 
 

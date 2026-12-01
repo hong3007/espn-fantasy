@@ -117,7 +117,7 @@ assert [(o.name, f.name) for _, o, f, *_ in report.stream_plan(roster, roster, [
 aweak = report.analyze(roster, [], [weak], slots, {}, 1, 1, 3, 6)
 assert not aweak.stream.moves and aweak.stream.alt.moves
 pweak = report.render("우리리그", [me_t, other], me_t, None, None, aweak)
-assert "내보낼 만한 선수가 없어요. 가장 약한 W도" in pweak and "그 선수를 잃어요" in pweak
+assert "방출할 선수 없음 (가장 약한 W도" in pweak and "그 선수 잃음" in pweak
 assert report.stream_plan(roster, roster, [c2], sps, slots, 1, {"C": 0}, 3).moves == [], "포지션 인원 제한을 넘는 영입은 하지 않는다"
 assert report.stream_plan(roster, roster, [P("Small", 21, ["C"], [1])], sps, slots, 1, {}, 3).moves == [], "MIN_STREAM 이하(+1)는 영입하지 않는다"
 assert sum(m[4] for m in s2.moves) == s2.total - s2.base, "줄마다 오른 점수의 합 = 전체 증가"
@@ -162,7 +162,7 @@ assert report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slot
 assert all(y.position != "C" or x.position == "C" for _, x, y, _ in report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {"C": 1})), "C 제한 1이면 C를 하나 더 받지 않음"
 at = report.analyze(roster, [], [], slots, {}, 1, 1, 3, 6, others=[("<b>친구</b>", [oc1, oc2])])
 pt = report.render("우리리그", [me_t, other], me_t, None, None, at)
-assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안</h2>" in pt and "&lt;b&gt;친구" in pt and "일 선발 점수</small>" in pt and pt.index("id=pills") < pt.index("<h2>트레이드 제안</h2>")
+assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안 (선택)</h2>" in pt and "&lt;b&gt;친구" in pt and "일 선발 점수</small>" in pt and pt.index("id=pills") < pt.index("<h2>트레이드 제안 (선택)</h2>")
 
 # 상대가 있고 지는 중: 이번 매치업용 추천은 웨이버 제외, IR 복귀 안내
 ir = P("IRback", 25, ["PG"], sps, slot="IR")
@@ -184,7 +184,7 @@ assert [f.name for f, *_ in aw.moves] == ["C9"] and aw.alts[0][0] is c3 and aw.w
 assert [f.name for f, *_ in aw.adds][:2] == ["C9", "PGw"], "영입 후보 순위는 순증가 그대로"
 pw = report.render("우리리그", [me_t, other], me_t, None, None, aw)
 assert "<span>웨이버 순위 6번째</span>" in pw, "맨 위에 내 웨이버 순위"
-assert '"wr": 6' in pw and "내 웨이버 순위는 6번째" in pw and '"w": true' in pw and '["C3", "W"' in pw, "init에 대안 포함"
+assert '"wr": 6' in pw and "내 웨이버 순위 6번째" in pw and '"w": true' in pw and '["C3", "W"' in pw, "init에 대안 포함"
 # 순증가가 커도(+18 > MIN_GAIN) 확실도가 MIN_CONF 미만이면 제외
 r1, close = [g1, P("C1", 100, ["C"], sps), w], P("Close", 103, ["C"], sps)
 assert report.simulate([g1, close, w], sps, slots, 1).total - report.simulate(r1, sps, slots, 1).total == 18 > report.MIN_GAIN
@@ -262,10 +262,14 @@ w.injuryStatus = "<img src=x>"
 box = NS(home_team=other, away_team=me_t, home_score=111.0, away_score=99.0)
 page = report.render("우리리그", [me_t, other], me_t, box, other, a2)
 assert "<p class=final>209</p>" in page and "<p class=final>411</p>" in page, "현재 점수 + 남은 예상"
-assert "방출 → C2" in page and "id=pills" in page and "내 승률" in page and "80% 범위" in page
-assert "<h2>지금 할 일</h2>" in page and page.index("<h2>지금 할 일</h2>") < page.index("class=\"quota") < page.index("id=plan") < page.index("id=pills")
-assert "<details><summary><h2>계산 방법</h2></summary>" in page and page.count("<details>") == page.count("</details>") == 5, "참고 섹션은 접기"
-assert ("이번 매치업 빈자리 채우기</h2>" in page) == bool(a.stream.moves or getattr(a.stream, "alt", None) and a.stream.alt.moves), "할 일 없으면 칸 숨김"
+assert "<h2>매치업 선발" in page and page.count("class=dh>") == len(a2.week) and "<span>쉼</span>" in page, "매치업 날마다 선발 카드"
+q = page[page.index("<div class=days>"):page.index("<p class=note>날짜 = 미국 경기일 · 벤치")]
+assert "<li><span>C</span>C1</li>" in q and "<span>벤치</span>W" in q and "IRback" not in q, "칸 배치·벤치 구분·IR 제외·방출 예정 W도 표시"
+assert page.index("<h2>지금 할 일</h2>") < page.index("<h2>매치업 선발") < page.index("id=plan")
+assert "방출 → <b>C2</b>" in page and "id=pills" in page and "내 승률" in page and "80% 범위" in page
+assert "<h2>지금 할 일</h2>" in page and page.index("class=score") < page.index("class=\"quota") < page.index("<h2>지금 할 일</h2>") < page.index("id=plan") < page.index("id=pills")
+assert "<details><summary><h2>계산 방법</h2></summary>" in page and page.count("<details>") == page.count("</details>") == 7, "할 일 말고는 접기"
+assert ("이번 주 단기 영입</h2>" in page) == bool(a.stream.moves or getattr(a.stream, "alt", None) and a.stream.alt.moves), "할 일 없으면 칸 숨김"
 assert page.count("<script>") == page.count("</script>") == 2, "데이터 안의 </ 가 스크립트를 끊으면 안 됨"
 assert re.search(r'name=generated content="\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"', page) and "id=upd" in page and "id=updmsg" in page, "새 리포트 확인 버튼"
 bye = report.render("우리리그", [me_t, other], me_t, None, None, a)
@@ -283,10 +287,10 @@ assert x.left == 0 and x.week_of == [] and x.moves == [] and x.sps.start == 1, (
 assert mk(2, 1).week_of == [0] and mk(-1, 0).week_of == [0, 0, 0]
 assert mk(1, 7).left == 0, "한도보다 많이 썼어도 남은 횟수는 0"
 px = report.render("우리리그", [me_t, other], me_t, None, None, x)
-assert 'class="quota zero"' in px and "<b>0회 남음</b>" in px and "다 썼어요" in px, "다 썼으면 안내"
+assert 'class="quota zero"' in px and "<b>0회 남음</b>" in px and "<p class=q-sub>소진 · " in px, "다 썼으면 안내"
 assert px.index("class=\"quota zero\"") < px.index("id=pills"), "한도 안내는 재편안(알약) 위에"
 assert "다음 주" not in px and "다음 매치업" not in px, "다음 주 추천 없음"
-assert "한도보다 많이 영입" in report.render("우리리그", [me_t, other], me_t, None, None, mk(1, 7)), "설정과 기록이 어긋날 때 알림"
+assert "한도 초과 영입" in report.render("우리리그", [me_t, other], me_t, None, None, mk(1, 7)), "설정과 기록이 어긋날 때 알림"
 # 매치업당 7회: 4회 썼으면 '3회 남음'
 p6 = report.render("우리리그", [me_t, other], me_t, None, None, mk(report.ACQ_LIMIT, 4))
 assert "영입 <b>3회 남음</b>" in p6 and "(4회 사용 / 한도 7회)" in p6
