@@ -27,7 +27,13 @@ MIN_GAIN = 15  # 이 점수(WINDOW일 선발 점수)보다 적게 오르는 교�
 MIN_CONF = .7  # 확실도(순증가가 0보다 클 확률)가 이보다 낮은 근소한 교체도 추천하지 않는다(사용자 요청 2026-11-11)
 WAIVER_Q = .25  # ponytail: 웨이버 순위가 나보다 앞선 팀마다 같은 선수를 신청할 확률(가정값). 실제 신청 기록으로 보정하려면 여기를 고칠 것
 CV_M = 10    # 선수 개인의 경기 변동계수를 리그 공통값 쪽으로 당기는 강도(경기 수)
-ACQ_LIMIT = 7  # 매치업(주)당 영입 한도. ESPN API에는 이 값이 없어(설정의 1은 다른 뜻) 사용자 확인값을 쓴다(2026-11-21 리그 설정 7 확인, 전엔 6으로 잘못 앎)
+ACQ_LIMIT = 7  # 영입 한도 = 1회 × 매치업 중 NBA 경기 있는 날 수(리그 설정 matchupLimitPerScoringPeriod). 보통 7, 일정을 못 구할 때 기본값.
+# 2026-12-09 확인: NBA컵으로 수·금 경기가 없는 매치업 8은 ESPN 화면 'Matchup Acquisition Limit 0 / 5'
+
+
+def acq_limit(pro_schedule, sps):
+    """매치업 날짜(sps) 중 어느 팀이든 경기가 있는 날 수 = 이번 매치업 영입 한도(하루 1회분씩)"""
+    return sum(any(t.get(str(sp)) for t in pro_schedule.values()) for sp in sps)
 STREAM_SPOTS = 2  # 이번 주 빈자리 채우기에 쓸 자리 수: 장기 가치가 가장 낮은 선수 2명의 자리만 돌려 쓴다
 MIN_STREAM = 8    # 이번 주 선발 점수가 이보다 적게 오르는 영입은 하지 않는다(안 쓴 영입 횟수는 어차피 주말에 사라져 기준이 낮다)
 TRADES = 3        # 트레이드 제안 수(영입 다음 순위의 참고 안)
@@ -346,8 +352,8 @@ def stream_plan(active, roster, fas, week, slots, today_sp, limits, n, force=Fal
                 for fa in cands:
                     if fa.playerId in used or not any(game_value(fa, t, today_sp) > 0 for t in span):
                         continue
-                    if not force and ros(fa) < ros(P[spot_ids[k]]):
-                        continue  # 처음 내보낸 선수보다 장기 가치가 낮은 FA는 안 쓴다(매치업이 끝나면 더 약한 선수가 남지 않게)
+                    if not force and end == days[-1] + 1 and ros(fa) < ros(P[spot_ids[k]]):
+                        continue  # 주말까지 남을 FA만 처음 내보낸 선수 이상(더 약한 선수가 남지 않게). 중간에 다시 바꿀 선수는 가치 무관(2026-12-02 회고: 빈 선발 칸 주 22개)
                     if fa.position in limits and any(
                             sum(P[i].position == fa.position for i in team(t) - {spot[t]})
                             + sum(p.position == fa.position for p in held) >= limits[fa.position] for t in span):
@@ -451,13 +457,21 @@ def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end
     sps = range(start, min(start + WINDOW, final_sp + 1))
     week = range(today_sp, min(week_end, final_sp) + 1)
     # 복귀했는데 아직 IR에 있는 선수는 빼서 쓸 선수로 계산한다. IR 밖 자리(선발+벤치)가 모자라면
-    # 빠져도 선발 점수가 가장 덜 줄어드는 선수를 방출(사용자 2026-11-28: 복귀 선수 반영이 안 돼 누굴 내보낼지 모름)
+    # 이번 매치업 점수(빈자리 채우기 포함)가 가장 높게 남는 선수를 방출(사용자 2026-11-28: 복귀 선수 반영이 안 돼 누굴 내보낼지 모름).
+    # 후보는 장기 가치 하위 4명, 같으면 가치 낮은 선수. 2026-12-03: 21일 일정 기준이었을 땐 NBA컵으로 일정이 빈 Reaves(37점)를 고르거나,
+    # 단기 영입 자리(Washington)를 써 버려 이번 주 승률 53%. 이번 주 경기가 끝난 Naz Reid를 내보내면 85%
     back = [p for p in roster if p.lineupSlot == "IR" and p.injuryStatus not in IR_OK]
     active += back
     cut, want = {}, ir_want(roster, ir_slots)
+    s_fas0 = [f for f in fas if not f.waiver]
+
+    def week_pts(d):
+        act = [p for p in active if p is not d]
+        s = stream_plan(act, [p for p in roster if p is not d], s_fas0, range(add_sp, week.stop), slots, today_sp, limits,
+                        ACQ_LIMIT if left is None else left)
+        return round(simulate(act, week, slots, today_sp).total + s.total - s.base), -ros(d)
     for b in back[:max(0, len(roster) - len(want) - len(slots) - bench)] if bench is not None else ():
-        d = max((p for p in active if p not in back and p.playerId not in want),
-                key=lambda d: simulate([p for p in active if p is not d], sps, slots, today_sp).total)
+        d = max(sorted((p for p in active if p not in back and p.playerId not in want), key=ros)[:4], key=week_pts)
         cut[b.playerId] = d
         active.remove(d)
     roster = [p for p in roster if all(p is not d for d in cut.values())]
@@ -876,7 +890,7 @@ def render(league_name, standings, me, box, opp, a):
     quota = ""  # 영입 한도 안내: 재편안 바로 위에 크게(남은 횟수가 0이면 빨간색)
     if a.acq.limit > 0:
         sub = "소진 · " if a.left == 0 else ""
-        sub += (f"{n0.month}/{n0.day}(월) 오후(한국) {a.acq.limit}회로 초기화" if n0 else "월요일 오후(한국)에 초기화")
+        sub += (f"{n0.month}/{n0.day}(월) 오후(한국) 초기화" if n0 else "월요일 오후(한국)에 초기화")  # 다음 주 한도는 경기 있는 날 수라 다를 수 있음
         if a.acq.used > a.acq.limit:
             sub += " · ESPN 기록상 한도 초과 영입 → 실제 한도 확인 필요"
         quota = (f'<div class="quota{" zero" if a.left == 0 else ""}"><p class=q-main>영입 <b>{a.left}회 남음</b> '
@@ -884,9 +898,14 @@ def render(league_name, standings, me, box, opp, a):
     note += "웨이버 결과 후 새로 만들면 더 정확"
 
     # 이번 매치업 빈자리 채우기: 선발 자리가 비는 날에 경기가 있는 FA를 그날 데려온다(날짜는 미국 기준)
+    fmt = lambda t: f"한국 {t.month}/{t.day}({'월화수목금토일'[t.weekday()]}) {t.hour}:{t.minute:02d}" if t else ""
+
     def kst(sp):  # 그날 첫 NBA 경기 시작(한국 시간) = 로스터 잠금 = 영입 마감
-        t = getattr(a.acq, "first", {}).get(sp)
-        return f"한국 {t.month}/{t.day}({'월화수목금토일'[t.weekday()]}) {t.hour}:{t.minute:02d}" if t else ""
+        return fmt(getattr(a.acq, "first", {}).get(sp))
+
+    def after(p, sp):  # 방출할 선수가 sp 전에 남은 경기를 다 뛴 뒤(마지막 경기 시작 + 3시간). 미리 방출하면 그 경기를 잃는다(사용자 2026-12-03)
+        ts = [t for k, t in getattr(p, "tips", {}).items() if a.today_sp <= k < sp]
+        return f"{fmt(max(ts) + timedelta(hours=3))} 이후" if ts else ""
 
     def dl(sp):  # 미국 경기일 글자
         d = n0 - timedelta(days=a.week_end + 1 - sp) if n0 else None
@@ -899,7 +918,7 @@ def render(league_name, standings, me, box, opp, a):
         stream = fold("이번 주 단기 영입", f"<p class=lead>{first}남는 영입 {len(st.moves)}번 사용: "
                   f"<b>{st.base:.0f}</b> → <b>{st.total:.0f}</b>점(+{st.total - st.base:.0f})</p>"
                   "<p class=note>날짜 = 미국 경기일 · 아래 = 한국 시간 영입 마감(그날 첫 경기에 잠김, 늦으면 다음 날부터 출전)</p><ol class=moves>"
-                  + "".join(f"<li><span class=when>{day(sp)}</span><div class=pair>{card('방출', d, 'out')}<span class=arrow aria-hidden=true>→</span>"
+                  + "".join(f"<li><span class=when>{day(sp)}{f'<small>{after(d, sp)}</small>' if after(d, sp) else ''}</span><div class=pair>{card('방출', d, 'out')}<span class=arrow aria-hidden=true>→</span>"
                             f"{card('영입', f, 'in')}</div><span class=gain>+{g:.0f}<small>{n}경기 뜀</small></span></li>" for sp, d, f, n, g in st.moves)
                   + "</ol><p class=note>며칠만 쓰고 다시 바꾸는 줄 있음 · 처음 방출한 선수는 안 돌아옴</p>")
     else:  # 할 일이 없으면 칸 자체를 숨긴다(맨 위 '지금 할 일'이 정리)
@@ -941,7 +960,8 @@ def render(league_name, standings, me, box, opp, a):
         todo.append(s)
     sm = a.stream.moves
     if sm:
-        todo += [f"<b>{e(d.name)}</b> 방출 → <b>{e(f.name)}</b> 영입 (이번 매치업 +{g:.0f}점)" + (f" · 마감 {kst(sp)}" if kst(sp) else "")
+        todo += [f"<b>{e(d.name)}</b> 방출 → <b>{e(f.name)}</b> 영입 (이번 매치업 +{g:.0f}점)"
+                 + (f" · {after(d, sp)}(그 전 경기는 뛰게 둠)" if after(d, sp) else "") + (f" · 마감 {kst(sp)}" if kst(sp) else "")
                  for sp, d, f, n, g in sm if sp == sm[0][0]]
         if any(m[0] != sm[0][0] for m in sm):
             todo.append("다음 날짜 교체 → 아래 '이번 주 단기 영입'")
@@ -1194,10 +1214,14 @@ def main():
     limits = {POSITION_MAP[int(k) - 1]: n for k, n in st["rosterSettings"].get("positionLimits", {}).items()
               if n > 0 and int(k) - 1 in POSITION_MAP}
     today_sp = league.scoringPeriodId
+    # 오늘 날짜 = ESPN 경기일(today_sp)의 첫 경기 날짜(미국 동부). ESPN은 미국 자정이 지나도 몇 시간 어제 경기일을 유지해서,
+    # 시계 날짜를 쓰면 그 사이(한국 오후)에 날짜가 하루 밀리고 매치업 마지막 날이 계산에서 빠졌다(2026-12-02 확인)
+    ms = [g[0]["date"] for t in league.pro_schedule.values() if (g := t.get(str(today_sp)))]
+    today = (datetime.fromtimestamp(min(ms) / 1000, timezone.utc) - timedelta(hours=5)).date() if ms else now.date()
     # 매치업 = 월~일 주 단위. 플레이오프·올스타처럼 여러 주짜리면 끝나는 주의 일요일까지
     weeks = len(st["scheduleSettings"]["matchupPeriods"].get(str(league.currentMatchupPeriod), [1]))
     start = min(map(int, league.matchup_ids.get(league.currentMatchupPeriod, [today_sp])))
-    week_end = today_sp + 6 - now.weekday() + 7 * max(0, weeks - 1 - (today_sp - start) // 7)
+    week_end = today_sp + 6 - today.weekday() + 7 * max(0, weeks - 1 - (today_sp - start) // 7)
 
     rostered = [p for t in league.teams for p in t.roster]  # 트레이드 제안 때문에 모든 팀 선수를 준비한다
     cards = {}
@@ -1205,8 +1229,8 @@ def main():
         ids = [p.playerId for p in rostered[i:i + 50]]
         cards.update({c["id"]: c for c in league.espn_request.get_player_card(ids, league.finalScoringPeriod, [f"00{year - 1}"])["players"]})
     for p in rostered:
-        prepare(p, cards.get(p.playerId, {}), year, today_sp, now.date())
-    fas = [prepare(Player(r, year, league.pro_schedule), r, year, today_sp, now.date()) for r in free_agents_raw(league)]
+        prepare(p, cards.get(p.playerId, {}), year, today_sp, today)
+    fas = [prepare(Player(r, year, league.pro_schedule), r, year, today_sp, today) for r in free_agents_raw(league)]
     top_fa = sorted((f for f in fas if f.injuryStatus not in ("OUT", "SUSPENSION")), key=ros, reverse=True)[:30]  # rank_adds가 보는 FA만 경기 기록(선수 카드)을 추가로 받는다
     logs = league.espn_request.get_player_card([p.playerId for p in top_fa], league.finalScoringPeriod, [f"00{year - 1}"])
     logs = {c["id"]: c for c in logs["players"]}
@@ -1218,13 +1242,14 @@ def main():
     scores = ((box.home_score, box.away_score) if box.home_team is me else (box.away_score, box.home_score)) if opp else (0, 0)
     mine = next(t for t in st_all["teams"] if t["id"] == me.team_id)
     used = mine.get("transactionCounter", {}).get("matchupAcquisitionTotals", {}).get(str(league.currentMatchupPeriod), 0)
-    # 한도: ACQ_LIMIT(7). 바뀌면 환경변수 ACQ_LIMIT(.env·GitHub 저장소 변수)으로 덮어쓴다
+    # 한도: 이번 매치업 경기 있는 날 수(못 구하면 ACQ_LIMIT). 환경변수 ACQ_LIMIT(.env·GitHub 저장소 변수)가 있으면 그 값
+    limit = acq_limit(league.pro_schedule, range(week_end - 7 * weeks + 1, week_end + 1)) or ACQ_LIMIT
     first = {}  # 날짜별 그날 첫 NBA 경기 시작 시각(내 팀·상대·FA 일정으로 사실상 전 구단)
     for p in rostered + fas:
         for sp, t in p.tips.items():
             first[sp] = min(first.get(sp, t), t)
-    acq = NS(limit=int(os.getenv("ACQ_LIMIT") or ACQ_LIMIT), used=int(used), wrank=int(mine.get("waiverRank") or 1),
-             next_start=now.date() + timedelta(days=week_end - today_sp + 1),
+    acq = NS(limit=int(os.getenv("ACQ_LIMIT") or limit), used=int(used), wrank=int(mine.get("waiverRank") or 1),
+             next_start=today + timedelta(days=week_end - today_sp + 1),
              first=first, locked=today_sp in first and first[today_sp] <= datetime.now())
     a = analyze(me.roster, opp.roster if opp else [], fas, slots, limits, counts.get("13", 0),
                 today_sp, week_end, league.finalScoringPeriod, scores, acq,

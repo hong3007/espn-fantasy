@@ -134,10 +134,20 @@ todo_part = ptd[ptd.index("<h2>지금 할 일</h2>"):ptd.index("</ol>", ptd.inde
 assert todo_part.count("OutLow") == 1 and "OutLow</b> 방출 → <b>C2</b> 영입" in todo_part, todo_part
 plk = report.render("우리리그", [me_t, other], me_t, None, None, alk)
 assert "<small>한국 11/4(수) 9:30까지 영입</small>" in plk and "W</b> 방출 → <b>C2</b> 영입 (이번 매치업 +30점) · 마감 한국 11/4(수) 9:30" in plk, "마감 시각: 표와 맨 위 할 일"
-# 처음 내보낸 선수보다 장기 가치가 낮은 FA로는 바꾸지 않는다: Low(15)는 C1(20) 자리엔 못 들어가고 W(10) 자리에만
+# 방출할 선수가 그 전에 경기가 남았으면 그 경기 뒤에 방출(미리 방출하면 그 경기를 잃음, 사용자 2026-12-03)
+w.tips = {1: datetime(2026, 11, 3, 9, 0)}
+assert "W</b> 방출 → <b>C2</b> 영입 (이번 매치업 +30점) · 한국 11/3(화) 12:00 이후(그 전 경기는 뛰게 둠)" in report.render(
+    "우리리그", [me_t, other], me_t, None, None, alk)
+del w.tips
+# 주말까지 남는 FA는 처음 내보낸 선수 이상: Low(15)는 C1(20) 자리에 끝까지 남을 수 없고 W(10) 자리에만
 low15 = P("Low", 15, ["C", "PG", "G"], [2, 3, 4, 5, 6])
 s3 = report.stream_plan(roster, roster, [P("Strong", 30, ["C"], [1]), low15], sps, slots, 1, {}, 6)
 assert any(m[2] is low15 for m in s3.moves) and not any(m[2] is low15 and m[1] is c1 for m in s3.moves), [(o.name, f.name) for _, o, f, *_ in s3.moves]
+# 중간에 다시 바꿀 선수는 가치 무관: C1(20) 자리에 2일 Tmp(15)를 쓰고 4일 Fin(25)으로 바꾸면 주말엔 Fin이 남는다
+tmp, fin = P("Tmp", 15, ["C"], [2]), P("Fin", 25, ["C"], [4])
+s4 = report.stream_plan([g1, c1], [g1, c1], [tmp, fin], sps, slots, 1, {}, 6)
+assert [(o.name, f.name) for _, o, f, *_ in s4.moves] == [("C1", "Tmp"), ("Tmp", "Fin")], [(o.name, f.name) for _, o, f, *_ in s4.moves]
+assert [f.name for _, _, f, *_ in report.stream_plan([g1, c1], [g1, c1], [tmp], sps, slots, 1, {}, 6).moves] == [], "약한 FA만 있으면 끝까지 남게 되니 안 씀"
 # 포지션 인원 제한은 그 선수가 내 팀에 있는 모든 날 기준(C 제한 1: 3일부터 Y(C)가 있으면 1일에 X(C)를 들여 6일까지 두면 안 됨)
 lw = range(1, 7)
 la, w1, w2 = P("A", 30, ["PG", "G"], lw), P("W1", 5, ["PG", "G"], []), P("W2", 6, ["PG", "G"], [])
@@ -294,6 +304,9 @@ assert "한도 초과 영입" in report.render("우리리그", [me_t, other], me
 # 매치업당 7회: 4회 썼으면 '3회 남음'
 p6 = report.render("우리리그", [me_t, other], me_t, None, None, mk(report.ACQ_LIMIT, 4))
 assert "영입 <b>3회 남음</b>" in p6 and "(4회 사용 / 한도 7회)" in p6
+# 영입 한도 = 경기 있는 날 수: 수·금 경기 없는 주(매치업 8, 2026-12-09 ESPN 0 / 5)
+ps = {1: {"49": [{}], "50": [{}], "51": [], "52": [{}]}, 2: {"54": [{}], "55": [{}]}}
+assert report.acq_limit(ps, range(49, 56)) == 5 and report.acq_limit({}, range(49, 56)) == 0
 assert report.icon_png()[:8] == b"\x89PNG\r\n\x1a\n"
 
 # 앱 설치(PWA): 페이지가 manifest를 가리키고, manifest의 아이콘(192·512)·서비스워커 파일이 함께 만들어지는지
