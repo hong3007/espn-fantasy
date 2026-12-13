@@ -1223,6 +1223,14 @@ def main():
     start = min(map(int, league.matchup_ids.get(league.currentMatchupPeriod, [today_sp])))
     week_end = today_sp + 6 - today.weekday() + 7 * max(0, weeks - 1 - (today_sp - start) // 7)
 
+    # 로스터가 잠긴 뒤(그날 첫 경기 후) 한 영입·방출은 다음 경기일 로스터에만 보인다 → 그 로스터로 계산
+    # (2026-12-13: 이미 방출한 Ware를 또 방출하라고 하고 새로 온 선수를 일요일 선발에서 뺌)
+    # ponytail: 오늘 아직 안 뛴 경기도 새 로스터로 셈(잠긴 날 늦은 경기만 약간 틀림)
+    if today_sp < league.finalScoringPeriod:
+        nxt = league.espn_request.league_get(params={"view": "mRoster", "scoringPeriodId": today_sp + 1, "forTeamId": me.team_id})
+        ent = next(t for t in nxt["teams"] if t["id"] == me.team_id)["roster"]
+        if {e["playerId"] for e in ent["entries"]} != {p.playerId for p in me.roster}:
+            me._fetch_roster(ent, year, league.pro_schedule)
     rostered = [p for t in league.teams for p in t.roster]  # 트레이드 제안 때문에 모든 팀 선수를 준비한다
     cards = {}
     for i in range(0, len(rostered), 50):  # 한 번에 너무 많이 요청하지 않게
