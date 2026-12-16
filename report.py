@@ -143,6 +143,12 @@ def prepare(p, raw, year, today_sp, today):
     l15 = p.stats.get(f"{year}_last_15", {})  # 최근 15일(경기 수가 아니라 날짜 기준)
     p.recent = (l15.get("applied_avg") or 0.0, int((l15.get("total") or {}).get("GP") or 0))
     p.est = estimate(p.avg_points, p.gp, p.last_avg, p.last_gp, p.projected_avg_points, p.recent)
+    # 최근 폼 반반(사용자 2026-12-16: 최근 잘하는 Castle·George를 더 믿음). 최근 15일 3경기 미만(복귀 직후 등)이면 그대로.
+    # ponytail: 백테스트 안 한 가중치. 2026-11-18 백테스트상 추정 방식 차이는 경기별 흔들림에 묻혀 정확도 손해는 작다고 봄
+    l7 = p.stats.get(f"{year}_last_7", {}).get("applied_avg") or 0
+    rec = [x for x in (p.recent[0], l7) if x]
+    if rec and p.recent[1] >= 3:
+        p.est = (p.est + sum(rec) / len(rec)) / 2
     # ESPN 예상 출전 경기는 부상 이력을 이미 반영한다. 지난 시즌 출전만 쓰면 한 번 크게 다친 선수가 반값이 된다
     gp = proj.get("GP") or p.last_gp
     # ponytail: 시즌 전체 결장률의 절반만 반영. 시즌 예상 출전은 장기 부상 위험까지 담는데, 지금 뛰는 선수가 앞으로 3주 안에
@@ -1104,12 +1110,12 @@ def render(league_name, standings, me, box, opp, a):
 <details><summary><h2>리그 순위</h2></summary><ul class="rows std">{std}</ul></details>
 
 <details><summary><h2>계산 방법</h2></summary><ul class=method>
-<li>경기당 추정: 올 시즌 평균을 작년 평균·ESPN 예상 쪽으로 보정. 올 시즌 {K}경기면 반반 → 시즌 초 튀는 숫자 완화. 5경기 넘게 뛰고 작년과 차이가 우연 이상으로 크면(역할 변화) 작년 기록 거의 무시</li>
+<li>경기당 추정: 올 시즌 평균을 작년 평균·ESPN 예상 쪽으로 보정. 올 시즌 {K}경기면 반반 → 시즌 초 튀는 숫자 완화. 5경기 넘게 뛰고 작년과 차이가 우연 이상으로 크면(역할 변화) 작년 기록 거의 무시. 그다음 최근 15일·7일 평균과 반반(최근 폼 반영, 최근 3경기 미만이면 제외)</li>
 <li>출전율: ESPN 예상 출전 경기 ÷ 82에서 빠지는 비율의 절반만 반영(예: 66경기 예상 → 90%). 이유: 앞으로 3주 결장 가능성은 시즌 전체보다 낮음. ESPN 예상 없으면 작년 출전 경기 사용</li>
 <li>선발 점수: 날마다 실제 NBA 일정상 경기 있는 선수를 선발 {len(a.slots)}자리에 최고점으로 배치한 합. OUT 선수는 복귀 예정일까지 0점</li>
 <li>순증가: 그 선수 영입 + 방출 대상 방출 시 {a.days}일 선발 점수 차이. 방출 대상 = 장기 가치(경기당 추정 × 출전율)가 더 낮은 선수만</li>
 <li>확실도: 경기별 점수 흔들림(작년·올해 기록)과 경기당 추정 오차(±)로 계산한, 순증가가 0보다 클 확률. 순증가 {MIN_GAIN}점 이하 또는 확실도 {MIN_CONF:.0%} 미만 → 추천 제외(영입 한도만 소모)</li>
-<li>웨이버: 내 웨이버 순위 {a.wrank}번째. 앞선 팀마다 {WAIVER_Q:.0%} 확률로 같은 선수 신청 가정 → 영입 확률 계산(가정값). 실패해도 영입 횟수 유지 → 순서는 순증가대로, 실패 시 대안 함께 표시. 웨이버 성공 시 순위 맨 뒤 → 웨이버는 1명만</li>
+<li>웨이버 선수: 추천·영입 후보에서 뺌. 웨이버 순위가 뒤면 영입이 불확실해서(사용자 2026-12-16) 바로 영입되는 FA만 계산</li>
 <li>길게 쓸 선수 교체: {a.days}일 선발 점수 기준. 한 주 경기 수에만 휘둘리지 않게 길게 보고 보유 선수 교체</li>
 <li>이번 주 단기 영입: 길게 쓸 교체 중 이번 주 몫을 먼저 반영한 로스터에서, 가치 최하위 {STREAM_SPOTS}명 자리를 선발 빈 날 경기 있는 FA로 돌려 쓰기. 남는 영입 횟수만 사용. 하나씩 고르는 방식이라 완벽한 최적은 아님</li>
 <li>매치업 선발: 지금 로스터(IR 칸 제외) 그대로, 날마다 선발 칸 최고점 배치. 영입·방출 반영 전 기준</li>
@@ -1158,7 +1164,7 @@ def login_cookies(league_id, force=False):
 
 def free_agents_raw(league, size=150):
     """FA·웨이버 선수 원본(지난 시즌 기록 포함). espn-api의 free_agents()는 지난 시즌·일정을 버려서 직접 받는다"""
-    filters = {"players": {"filterStatus": {"value": ["FREEAGENT", "WAIVERS"]}, "limit": size,
+    filters = {"players": {"filterStatus": {"value": ["FREEAGENT"]}, "limit": size,
                            "sortPercOwned": {"sortPriority": 1, "sortAsc": False}}}
     return league.espn_request.league_get(params={"view": "kona_player_info", "scoringPeriodId": league.current_week},
                                           headers={"x-fantasy-filter": json.dumps(filters)})["players"]

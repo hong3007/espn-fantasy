@@ -47,7 +47,11 @@ assert set(report.prepare(R("ACTIVE", None, sched), {}, 2027, 10, T).schedule) =
 p15 = R("ACTIVE", None)
 p15.avg_points, p15.stats = 30, {"2027_total": {"total": {"GP": 10}}, "2027_last_15": {"applied_avg": 42, "total": {"GP": 5}}}
 p15 = report.prepare(p15, {}, 2027, 10, T)
-assert p15.recent == (42, 5) and p15.est == 34, "최근 15일(ESPN last_15)을 읽어 추정에 반영"
+assert p15.recent == (42, 5) and p15.est == (34 + 42) / 2, "최근 15일을 추정에 반영 + 최근 폼 반반"
+p15.stats["2027_last_7"] = {"applied_avg": 50}
+assert report.prepare(p15, {}, 2027, 10, T).est == (34 + 46) / 2, "최근 폼 = 15일·7일 평균"
+p15.stats["2027_last_15"]["total"]["GP"] = 2
+assert report.prepare(p15, {}, 2027, 10, T).est == report.estimate(30, 10, 0, 0, 0, (42, 2)), "최근 3경기 미만이면 반반 안 함"
 
 # 최적 선발: 욕심내서 G에 먼저 넣으면 틀리는 경우
 assert report.best_lineup([(10, ["PG", "G"]), (8, ["G"])], ("PG", "G"))[0] == 18
@@ -194,7 +198,7 @@ assert [f.name for f, *_ in aw.moves] == ["C9"] and aw.alts[0][0] is c3 and aw.w
 assert [f.name for f, *_ in aw.adds][:2] == ["C9", "PGw"], "영입 후보 순위는 순증가 그대로"
 pw = report.render("우리리그", [me_t, other], me_t, None, None, aw)
 assert "<span>웨이버 순위 6번째</span>" in pw, "맨 위에 내 웨이버 순위"
-assert '"wr": 6' in pw and "내 웨이버 순위 6번째" in pw and '"w": true' in pw and '["C3", "W"' in pw, "init에 대안 포함"
+assert '"wr": 6' in pw and '"w": true' in pw and '["C3", "W"' in pw, "init에 대안 포함"
 # 순증가가 커도(+18 > MIN_GAIN) 확실도가 MIN_CONF 미만이면 제외
 r1, close = [g1, P("C1", 100, ["C"], sps), w], P("Close", 103, ["C"], sps)
 assert report.simulate([g1, close, w], sps, slots, 1).total - report.simulate(r1, sps, slots, 1).total == 18 > report.MIN_GAIN
