@@ -93,9 +93,6 @@ a = report.analyze(roster + [out], [], [c2, hurt, c4, bad], slots, {}, 1, 1, 3, 
 assert [(f.name, d.name, round(g)) for f, d, g, _ in a.moves] == [("C2", "W", 130), ("C4", "C1", 75)]
 assert round(a.new.total - a.base.total) == 205
 assert all(t[0] is not hurt for t in a.adds), "결장 FA는 추천하지 않음"
-# 포지션: PG는 W 방출로 3→2명, C는 C1 방출·C2·Hurt 영입으로 1→2명. 보강 효과는 그 포지션 최선 FA(C2 +130), PG는 없음
-assert [(r.x, len(r.before), len(r.after), r.best and r.best[0].name) for r in a.pos] == [("PG", 3, 2, None), ("C", 1, 2, "C2")]
-assert round(a.idle, 2) == round((2 * 6 - 7) / 6, 2), "선발 2자리×6일 중 7번만 채움(G1 6 + C1 1)"
 assert [(p.name, act) for p, act, _ in a.ir] == [("Out", "IR에 넣기")], a.ir
 # IR 관리: IR 칸 2개, OUT 4명(IR에 A·B, 벤치에 C·D). 복귀가 늦은 C(10일)가 IR로, 가장 빠른 B(3일)는 IR에서 빼기. 재편안 방출 대상 D는 방출
 ir_a, ir_b = P("A", 40, ["PG"], [], slot="IR", injury="OUT", back=8), P("B", 30, ["PG"], [], slot="IR", injury="OUT", back=3)
@@ -117,11 +114,6 @@ assert report.stream_plan(roster, roster, [c2], sps, slots, 1, {}, 0).moves == [
 # 가장 약한 선수도 FA보다 좋으면 그 자리는 쓰지 않는다(좋은 선수 보호). force면 가장 약한 1명 자리만 써 본다
 weak = P("Weak", 9, ["C"], sps)  # W(10)·C1(20)보다 가치가 낮은 FA뿐
 assert report.stream_plan(roster, roster, [weak], sps, slots, 1, {}, 3).moves == []
-assert [(o.name, f.name) for _, o, f, *_ in report.stream_plan(roster, roster, [weak], sps, slots, 1, {}, 3, force=True).moves] == [("W", "Weak")]
-aweak = report.analyze(roster, [], [weak], slots, {}, 1, 1, 3, 6)
-assert not aweak.stream.moves and aweak.stream.alt.moves
-pweak = report.render("우리리그", [me_t, other], me_t, None, None, aweak)
-assert "방출할 선수 없음 (가장 약한 W도" in pweak and "그 선수 잃음" in pweak
 assert report.stream_plan(roster, roster, [c2], sps, slots, 1, {"C": 0}, 3).moves == [], "포지션 인원 제한을 넘는 영입은 하지 않는다"
 assert report.stream_plan(roster, roster, [P("Small", 21, ["C"], [1])], sps, slots, 1, {}, 3).moves == [], "MIN_STREAM 이하(+1)는 영입하지 않는다"
 assert sum(m[4] for m in s2.moves) == s2.total - s2.base, "줄마다 오른 점수의 합 = 전체 증가"
@@ -137,7 +129,7 @@ ptd = report.render("우리리그", [me_t, other], me_t, None, None, report.anal
 todo_part = ptd[ptd.index("<h2>지금 할 일</h2>"):ptd.index("</ol>", ptd.index("<h2>지금 할 일</h2>"))]
 assert todo_part.count("OutLow") == 1 and "OutLow</b> 방출 → <b>C2</b> 영입" in todo_part, todo_part
 plk = report.render("우리리그", [me_t, other], me_t, None, None, alk)
-assert "<small>한국 11/4(수) 9:30까지 영입</small>" in plk and "W</b> 방출 → <b>C2</b> 영입 (이번 매치업 +30점) · 마감 한국 11/4(수) 9:30" in plk, "마감 시각: 표와 맨 위 할 일"
+assert "W</b> 방출 → <b>C2</b> 영입 (이번 매치업 +30점) · 마감 한국 11/4(수) 9:30" in plk, "마감 시각(맨 위 할 일)"
 # 방출할 선수가 그 전에 경기가 남았으면 그 경기 뒤에 방출(미리 방출하면 그 경기를 잃음, 사용자 2026-12-03)
 w.tips = {1: datetime(2026, 11, 3, 9, 0)}
 assert "W</b> 방출 → <b>C2</b> 영입 (이번 매치업 +30점) · 한국 11/3(화) 12:00 이후(그 전 경기는 뛰게 둠)" in report.render(
@@ -176,14 +168,14 @@ assert report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slot
 assert all(y.position != "C" or x.position == "C" for _, x, y, _ in report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {"C": 1})), "C 제한 1이면 C를 하나 더 받지 않음"
 at = report.analyze(roster, [], [], slots, {}, 1, 1, 3, 6, others=[("<b>친구</b>", [oc1, oc2])])
 pt = report.render("우리리그", [me_t, other], me_t, None, None, at)
-assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안 (선택)</h2>" in pt and "&lt;b&gt;친구" in pt and "일 선발 점수</small>" in pt and pt.index("id=pills") < pt.index("<h2>트레이드 제안 (선택)</h2>")
+assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안 (선택)</h2>" in pt and "&lt;b&gt;친구" in pt and "일 선발 점수</small>" in pt
 
 # 상대가 있고 지는 중: 이번 매치업용 추천은 웨이버 제외, IR 복귀 안내
 ir = P("IRback", 25, ["PG"], sps, slot="IR")
 other.roster = [P("O1", 50, ["PG"], sps), P("O2", 50, ["C"], sps)]
 c2w, c3 = P("C2", 25, ["C"], sps, waiver=True), P("C3", 22, ["C"], sps)
 a2 = report.analyze(roster + [ir], other.roster, [c2w, c3], slots, {}, 1, 1, 3, 6, scores=(150, 0),
-                    acq=NS(limit=1, used=0, next_start=date(2026, 11, 2)))
+                    acq=NS(limit=3, used=0, next_start=date(2026, 11, 2)))
 t2 = "\n".join(a2.acts)
 assert (a2.me_w.total, a2.opp_w.total) == (110, 300)
 # 예상 최종 260 대 300 → 40점 차라 승률 낮음. C3↔W(바로 영입)는 1~3일 +2+22+22=46점이라 승률이 크게 오름
@@ -197,8 +189,7 @@ aw = report.analyze(roster, [], [c9w, pgw, c3], slots, {}, 1, 1, 3, 6, acq=NS(li
 assert [f.name for f, *_ in aw.moves] == ["C9"] and aw.alts[0][0] is c3 and aw.wrank == 6, aw.moves
 assert [f.name for f, *_ in aw.adds][:2] == ["C9", "PGw"], "영입 후보 순위는 순증가 그대로"
 pw = report.render("우리리그", [me_t, other], me_t, None, None, aw)
-assert "<span>웨이버 순위 6번째</span>" in pw, "맨 위에 내 웨이버 순위"
-assert '"wr": 6' in pw and '"w": true' in pw and '["C3", "W"' in pw, "init에 대안 포함"
+assert "실패하면 W 방출 → C3 영입" in pw, "웨이버(지금은 FA만 받아 안 나옴)면 대안"
 # 순증가가 커도(+18 > MIN_GAIN) 확실도가 MIN_CONF 미만이면 제외
 r1, close = [g1, P("C1", 100, ["C"], sps), w], P("Close", 103, ["C"], sps)
 assert report.simulate([g1, close, w], sps, slots, 1).total - report.simulate(r1, sps, slots, 1).total == 18 > report.MIN_GAIN
@@ -234,42 +225,6 @@ assert ("IRback", "IR에서 빼기", "복귀함. 자리가 없어 W 방출하고
 assert "<b>W</b> 방출 → <b>IRback</b> IR에서 빼기" in report.render("우리리그", [me_t, other], me_t, None, None, ab2)
 assert report.analyze(roster + [ir], [], [], slots, {}, 1, 1, 3, 6, bench=2).cut == {}, "벤치 자리가 남으면 방출 없이 빼기"
 
-# 브라우저 재편안(PLAN_JS)이 파이썬 plan_moves와 같은 답인지 node로 비교. 알약 ×로 C2를 뺀 경우도 파이썬 재계산과 비교
-node = shutil.which("node")
-if node:
-    js = ("const D=" + json.dumps(report.plan_data(a)) + ";" + report.PLAN_JS +
-          "console.log(JSON.stringify([[], ['C2']].map(x => plan(new Set(x)).moves.map(m => [m.fa.n, m.d.n, m.g, m.c]))))")
-    # 웨이버 대안도 JS와 파이썬이 같은지(× 재계산 경로: 없는 id를 빼서 init을 건너뜀)
-    jw = ("const D=" + json.dumps(report.plan_data(aw)) + ";" + report.PLAN_JS +
-          "console.log(JSON.stringify(plan(new Set(['none'])).moves.map(m => [m.fa.n, m.d.n, m.alt ? m.alt.fa.n : null, m.alt ? m.alt.g : null])))")
-    gw = json.loads(subprocess.run([node, "-e", jw], capture_output=True, text=True, check=True).stdout)
-    assert gw == [[f.name, d.name, alt and alt[0].name, alt and alt[2]] for (f, d, *_), alt in zip(aw.moves, aw.alts)], gw
-    jc = "const D=" + json.dumps(report.plan_data(ac)) + ";" + report.PLAN_JS + "console.log(plan(new Set(['none'])).moves.length)"
-    assert subprocess.run([node, "-e", jc], capture_output=True, text=True, check=True).stdout.strip() == "0", "JS도 확실도 미달은 제외"
-    got = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
-    b = report.analyze(roster + [out], [], [hurt, c4, bad], slots, {}, 1, 1, 3, 6)  # C2 없이 파이썬으로
-    for js_moves, py_moves in zip(got, (a.moves, b.moves)):
-        assert [m[:2] for m in js_moves] == [[f.name, d.name] for f, d, *_ in py_moves], (js_moves, py_moves)
-        assert all(abs(m[2] - g) < 1e-9 and abs(m[3] - c) < 1e-6 for m, (_, _, g, c) in zip(js_moves, py_moves))
-    # 실제 페이지처럼 처음 재편안(init)을 넣으면 계산 없이 그 값이 그대로 나와야 함(id → 선수 연결)
-    d0 = report.plan_data(a)
-    d0["init"] = {"moves": [[str(f.playerId), str(d.playerId), g, c] for f, d, g, c in a.moves], "base": 1.0, "after": 2.0}
-    js = ("const D=" + json.dumps(d0) + ";" + report.PLAN_JS +
-          "const P = plan(new Set()); console.log(JSON.stringify([P.moves.map(m => [m.fa.n, m.d.n]), P.base, P.after]))")
-    names, base0, after0 = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
-    assert names == [[f.name, d.name] for f, d, *_ in a.moves] and (base0, after0) == (1.0, 2.0), names
-    # 첫 화면(미리 계산해 둔 값)과 × 후 다시 계산한 값이 같은 기준인지: JS 합계가 파이썬 합계와 같아야 함
-    js = ("const D=" + json.dumps(report.plan_data(a)) + ";" + report.PLAN_JS +
-          "const P = plan(new Set(['none'])); console.log(JSON.stringify([P.base, P.after]))")
-    jb, ja = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
-    assert abs(jb - a.base.total) < 1e-9 and abs(ja - a.new.total) < 1e-9, (jb, ja, a.base.total, a.new.total)
-    # 하루 31명 이상이 뛰면 조용히 틀리지 말고 멈춘다
-    js = ("const D={my:[],ir:[],fa:[]};" + report.PLAN_JS +
-          "let ok = 0; for (const f of [score, lineup]) { try { f(Array(31).fill([1, ['PG']]), ['PG']) } catch (e) { ok++ } } console.log(ok)")
-    assert subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout.strip() == "2"
-else:
-    print("node가 없어 브라우저 재편안 비교는 건너뜀")
-
 # 화면: 현재+남은 예상, 팀 이름·부상 문구 이스케이프, 아이콘, BYE
 me_t.roster = roster + [ir]
 w.injuryStatus = "<img src=x>"
@@ -279,30 +234,40 @@ assert "<p class=final>209</p>" in page and "<p class=final>411</p>" in page, "�
 assert "<h2>매치업 선발" in page and page.count("class=dh>") == len(a2.week) and "<span>쉼</span>" in page, "매치업 날마다 선발 카드"
 q = page[page.index("<div class=days>"):page.index("<p class=note>날짜 = 미국 경기일 · 벤치")]
 assert "<li><span>C</span>C1</li>" in q and "<span>벤치</span>W" in q and "IRback" not in q, "칸 배치·벤치 구분·IR 제외·방출 예정 W도 표시"
-assert page.index("<h2>지금 할 일</h2>") < page.index("<h2>매치업 선발") < page.index("id=plan")
-assert "방출 → <b>C2</b>" in page and "id=pills" in page and "내 승률" in page and "80% 범위" in page
-assert "<h2>지금 할 일</h2>" in page and page.index("class=score") < page.index("class=\"quota") < page.index("<h2>지금 할 일</h2>") < page.index("id=plan") < page.index("id=pills")
-assert "<details><summary><h2>계산 방법</h2></summary>" in page and page.count("<details>") == page.count("</details>") == 7, "할 일 말고는 접기"
-assert ("이번 주 단기 영입</h2>" in page) == bool(a.stream.moves or getattr(a.stream, "alt", None) and a.stream.alt.moves), "할 일 없으면 칸 숨김"
-assert page.count("<script>") == page.count("</script>") == 2, "데이터 안의 </ 가 스크립트를 끊으면 안 됨"
+assert page.index("class=score") < page.index("class=\"quota") < page.index("<h2>지금 할 일</h2>") < page.index("<h2>매치업 선발") < page.index("<h2>내 선수 폼")
+assert "방출 → <b>C2</b>" in page and "내 승률" in page and "80% 범위" in page
+assert page.count("<details>") == page.count("</details>") == 2, "내 선수 폼·트레이드만 접기"
+for gone in ("id=pills", "포지션 구성", "영입 후보", "리그 순위", "계산 방법", "IR 관리", "단기 영입</h2>"):
+    assert gone not in page, gone
+assert page.count("<script>") == page.count("</script>") == 1
 assert re.search(r'name=generated content="\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"', page) and "id=upd" in page and "id=updmsg" in page, "새 리포트 확인 버튼"
 bye = report.render("우리리그", [me_t, other], me_t, None, None, a)
-assert '과다</span> → <span class="tag spare">적정' in bye and '부족</span> → <span class="tag spare">적정' in bye, "PG 3→2, C 1→2"
 assert "&lt;b&gt;내팀" in page and "<b>내팀" not in page and "<img src=x>" not in page, "ESPN 문자열은 이스케이프"
-assert "data:image/png;base64," in page and "apple-touch-icon" in page and "영입 <b>1회 남음</b>" in page and "(0회 사용 / 한도 1회)" in page
+assert "data:image/png;base64," in page and "apple-touch-icon" in page and "영입 <b>3회 남음</b>" in page and "(0회 사용 / 한도 3회)" in page and "1회는 부상 대비로 남김" in page
 assert "BYE" in bye and "<p class=q-main>" not in bye, "한도 없는 리그는 영입 한도 안내 없음"
 
 # 영입 한도: 재편안은 이번 매치업 남은 횟수만큼만(다음 주 추천 없음, 사용자 2026-11-24)
 mk = lambda limit, used: report.analyze(roster + [out], [], [c2, c4, bad], slots, {}, 1, 1, 3, 6,
                                         acq=NS(limit=limit, used=used, next_start=date(2026, 11, 2)))
-assert mk(1, 0).week_of == [0] and len(mk(1, 0).moves) <= 1 and mk(1, 0).sps.start == 1
+# 마지막 1회는 부상 대비(사용자 2026-12-18): 1회 남으면 추천 없음, 매치업 마지막 날(today 3 = week_end 3)이면 씀
+assert mk(1, 0).week_of == [] and mk(1, 0).moves == [] and mk(1, 0).reserve == 1 and mk(1, 0).stream.moves == []
+last = report.analyze(roster + [out], [], [c2, c4, bad], slots, {}, 1, 3, 3, 6, acq=NS(limit=1, used=0, next_start=date(2026, 11, 2)))
+assert last.reserve == 0 and last.week_of == [0], "마지막 날엔 남겨 둘 이유 없음"
+# 영입 2회 이하: 이번 주에 MIN_STREAM 넘게 오르는 교체만. C4(6일에만 경기)는 이번 주(1~3일) 이득 0이라 빠짐
+few = report.analyze(roster, [], [c4], slots, {}, 1, 1, 3, 6, acq=NS(limit=3, used=1, next_start=date(2026, 11, 2)))
+many = report.analyze(roster, [], [c4], slots, {}, 1, 1, 3, 6)
+assert few.moves == [] and [f.name for f, *_ in many.moves] == ["C4"] and many.wk_gain == [0], (few.moves, many.moves, many.wk_gain)
+# 최근 영입(fresh) 선수는 방출 후보에서 뺀다(사용자 2026-12-18: Irving 데려오자마자 방출 추천)
+w.fresh = True
+assert all(d is not w for _, d, *_ in report.rank_adds(roster, roster, [c2, c4], sps, slots, 1, {})), "최근 영입 W는 방출 안 함"
+assert all(m[1] is not w for m in report.stream_plan(roster, roster, [c2], sps, slots, 1, {}, 3).moves)
+del w.fresh
 x = mk(1, 1)
 assert x.left == 0 and x.week_of == [] and x.moves == [] and x.sps.start == 1, (x.left, x.week_of, x.sps)
-assert mk(2, 1).week_of == [0] and mk(-1, 0).week_of == [0, 0, 0]
+assert mk(2, 1).week_of == [] and mk(3, 1).week_of == [0] and mk(-1, 0).week_of == [0, 0, 0]
 assert mk(1, 7).left == 0, "한도보다 많이 썼어도 남은 횟수는 0"
 px = report.render("우리리그", [me_t, other], me_t, None, None, x)
 assert 'class="quota zero"' in px and "<b>0회 남음</b>" in px and "<p class=q-sub>소진 · " in px, "다 썼으면 안내"
-assert px.index("class=\"quota zero\"") < px.index("id=pills"), "한도 안내는 재편안(알약) 위에"
 assert "다음 주" not in px and "다음 매치업" not in px, "다음 주 추천 없음"
 assert "한도 초과 영입" in report.render("우리리그", [me_t, other], me_t, None, None, mk(1, 7)), "설정과 기록이 어긋날 때 알림"
 # 매치업당 7회: 4회 썼으면 '3회 남음'
@@ -328,6 +293,7 @@ with tempfile.TemporaryDirectory() as td:
     assert (s / "index.html").read_text(encoding="utf-8") == page and '"fetch"' in (s / "sw.js").read_text(encoding="utf-8")
 
 # 최근 업데이트 '몇 분 전' 표시를 node로
+node = shutil.which("node")
 if node:
     js = report.UPD_JS + "console.log(JSON.stringify([ago(30e3), ago(12 * 6e4), ago(125 * 6e4), ago(3 * 864e5)]))"
     got = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
