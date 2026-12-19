@@ -47,9 +47,9 @@ assert set(report.prepare(R("ACTIVE", None, sched), {}, 2027, 10, T).schedule) =
 p15 = R("ACTIVE", None)
 p15.avg_points, p15.stats = 30, {"2027_total": {"total": {"GP": 10}}, "2027_last_15": {"applied_avg": 42, "total": {"GP": 5}}}
 p15 = report.prepare(p15, {}, 2027, 10, T)
-assert p15.recent == (42, 5) and p15.est == (34 + 42) / 2, "최근 15일을 추정에 반영 + 최근 폼 반반"
+assert p15.recent == (42, 5) and p15.est == .75 * 34 + .25 * 42, "최근 15일을 추정에 반영 + 최근 폼 25%"
 p15.stats["2027_last_7"] = {"applied_avg": 50}
-assert report.prepare(p15, {}, 2027, 10, T).est == (34 + 46) / 2, "최근 폼 = 15일·7일 평균"
+assert report.prepare(p15, {}, 2027, 10, T).est == .75 * 34 + .25 * 46, "최근 폼 = 15일·7일 평균"
 p15.stats["2027_last_15"]["total"]["GP"] = 2
 assert report.prepare(p15, {}, 2027, 10, T).est == report.estimate(30, 10, 0, 0, 0, (42, 2)), "최근 3경기 미만이면 반반 안 함"
 

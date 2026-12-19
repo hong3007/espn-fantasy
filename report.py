@@ -36,6 +36,7 @@ def acq_limit(pro_schedule, sps):
     return sum(any(t.get(str(sp)) for t in pro_schedule.values()) for sp in sps)
 STREAM_SPOTS = 2  # 이번 주 빈자리 채우기에 쓸 자리 수: 장기 가치가 가장 낮은 선수 2명의 자리만 돌려 쓴다
 MIN_STREAM = 8    # 이번 주 선발 점수가 이보다 적게 오르는 영입은 하지 않는다(안 쓴 영입 횟수는 어차피 주말에 사라져 기준이 낮다)
+RECENT_W = .25    # 최근 폼 비중. 2026-12-20 백테스트(이번 시즌 3,070경기, 그 시점 기록만): 경기당 오차 0% 11.14 · 25% 11.12 · 50% 11.23 · 100% 11.82
 FRESH_DAYS = 7    # 영입한 지 이 날 수가 안 된 선수는 방출 추천에서 뺀다(사용자 2026-12-18: Irving 데려오자마자 또 방출하라고)
 TRADES = 3        # 트레이드 제안 수(영입 다음 순위의 참고 안)
 TRADE_FAIR = .05  # 트레이드 상대가 받아들일 만한 가치 차이: 받는 선수 가치가 내주는 선수보다 5% 넘게 낮으면 안 낸다
@@ -144,12 +145,11 @@ def prepare(p, raw, year, today_sp, today):
     l15 = p.stats.get(f"{year}_last_15", {})  # 최근 15일(경기 수가 아니라 날짜 기준)
     p.recent = (l15.get("applied_avg") or 0.0, int((l15.get("total") or {}).get("GP") or 0))
     p.est = estimate(p.avg_points, p.gp, p.last_avg, p.last_gp, p.projected_avg_points, p.recent)
-    # 최근 폼 반반(사용자 2026-12-16: 최근 잘하는 Castle·George를 더 믿음). 최근 15일 3경기 미만(복귀 직후 등)이면 그대로.
-    # ponytail: 백테스트 안 한 가중치. 2026-11-18 백테스트상 추정 방식 차이는 경기별 흔들림에 묻혀 정확도 손해는 작다고 봄
+    # 최근 폼(15일·7일 평균)을 RECENT_W만큼 섞음(사용자 2026-12-16: 최근 잘하는 Castle·George를 더 믿음). 최근 15일 3경기 미만이면 그대로.
     p.l7 = l7 = p.stats.get(f"{year}_last_7", {}).get("applied_avg") or 0
     rec = [x for x in (p.recent[0], l7) if x]
     if rec and p.recent[1] >= 3:
-        p.est = (p.est + sum(rec) / len(rec)) / 2
+        p.est = (1 - RECENT_W) * p.est + RECENT_W * sum(rec) / len(rec)
     # ESPN 예상 출전 경기는 부상 이력을 이미 반영한다. 지난 시즌 출전만 쓰면 한 번 크게 다친 선수가 반값이 된다
     gp = proj.get("GP") or p.last_gp
     # ponytail: 시즌 전체 결장률의 절반만 반영. 시즌 예상 출전은 장기 부상 위험까지 담는데, 지금 뛰는 선수가 앞으로 3주 안에
@@ -820,7 +820,7 @@ def render(league_name, standings, me, box, opp, a):
         f"<p class=n>{ros(p):.1f}</p><p class=n>{games(p, week_left)}</p></li>"
         for p in sorted(me.roster, key=ros, reverse=True))
     mine = ("<ul class=rows><li class='row head'><span>선수</span><span>7일</span><span>15일</span><span>가치</span><span>남은 경기</span></li>"
-            + mine + "</ul><p class=note>7일·15일 = 최근 평균 점수 · 가치 = 추정(최근 폼 반반) × 출전율 · 신규 = 7일 안 영입(방출 추천 안 함)</p>")
+            + mine + "</ul><p class=note>7일·15일 = 최근 평균 점수 · 가치 = 추정(최근 폼 25%) × 출전율 · 신규 = 7일 안 영입(방출 추천 안 함)</p>")
 
     # 트레이드 제안: 영입 계획을 다 한 뒤 기준, 친구 팀과 1:1
     if a.trades:
