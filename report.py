@@ -11,6 +11,7 @@ import base64, html, json, os, struct, webbrowser, zlib
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from statistics import NormalDist, fmean, median, stdev
 from types import SimpleNamespace as NS
@@ -39,7 +40,9 @@ MIN_STREAM = 8    # 이번 주 선발 점수가 이보다 적게 오르는 영�
 RECENT_W = .25    # 최근 폼 비중. 2026-12-20 백테스트(이번 시즌 3,070경기, 그 시점 기록만): 경기당 오차 0% 11.14 · 25% 11.12 · 50% 11.23 · 100% 11.82
 FRESH_DAYS = 7    # 영입한 지 이 날 수가 안 된 선수는 방출 추천에서 뺀다(사용자 2026-12-18: Irving 데려오자마자 또 방출하라고)
 TRADES = 3        # 트레이드 제안 수(영입 다음 순위의 참고 안)
-TRADE_FAIR = .05  # 트레이드 상대가 받아들일 만한 가치 차이: 받는 선수 가치가 내주는 선수보다 5% 넘게 낮으면 안 낸다
+TRADE_FAIR = .05  # 받는 선수 가치가 내주는 선수보다 이만큼 넘게 높으면 안 낸다(상대가 받아 줄 리 없음)
+TRADE_GIVE = .2   # 내 선수 가치가 이만큼까지 높아도 낸다(남는 포지션을 주고 부족한 포지션을 채우는 교환, 2027-01-01)
+TRADE_HURT = 50   # 상대 팀 선발 점수가 정규시즌 끝까지 이보다 많이 줄면 안 낸다(현실성)
 # 부상 복귀 직후 RETURN_N경기는 RETURN_W배로 계산(사용자 2026-11-30). 이번 시즌 매치업 1~5 실제 기록: 팀 경기 3번 이상 연속 결장 뒤
 # 1·2·3번째 경기가 평소의 90%·51%·66%(각 5~6건). ponytail: 표본이 작아 70% 대신 80%. 기록이 쌓이면 bt_return 식으로 다시 재기
 RETURN_N, RETURN_W, RETURN_MISS = 3, .8, 3
@@ -383,32 +386,59 @@ def stream_plan(active, roster, fas, week, slots, today_sp, limits, n, keep=()):
     return NS(moves=moves, base=base, total=sum(score(sp, team(sp)) for sp in days), spots=len(spot_ids))
 
 
-def trade_ideas(mine, my_roster, others, sps, slots, today_sp, limits, n=TRADES, keep=()):
-    """1:1 트레이드 제안 [(내 증가, 보낼 내 선수, 받을 상대 선수, 상대 팀 이름)] 내 증가 큰 순.
-    mine·my_roster = 재편안(FA 영입)을 다 한 뒤의 내 선발 후보·로스터. others = [(팀 이름, 로스터)].
-    친구가 받아 줄 만하게 두 선수의 장기 가치(ros) 차이가 TRADE_FAIR 이내인 것 중, 내 sps 기간 선발 점수가 가장 많이 오르는 순.
-    상대 팀 이득은 따지지 않는다(사용자 2026-11-18: "비슷한 가치로 내가 최대 이득"). OUT·SUSP·IR 선수는 넣지 않는다.
+def season_end(sched, final_sp, today_sp):
+    """정규시즌 마지막 날(스코어링 기간). 모든 판단에서 플레이오프를 뺀다(사용자 2027-01-01). 이미 플레이오프면 시즌 끝까지"""
+    weeks = sum(len(v) for k, v in sched["matchupPeriods"].items() if int(k) > sched["matchupPeriodCount"])
+    end = final_sp - 7 * weeks
+    return end if today_sp <= end else final_sp
+
+
+def trade_ideas(mine, my_roster, others, sps, slots, today_sp, limits, n=TRADES, keep=(), cap=None):
+    """1:1 트레이드 제안 [(내 증가, 보낼 내 선수, 받을 상대 선수, 상대 팀 이름, 상대 증가)] 내 증가 큰 순.
+    mine·my_roster = 재편안(FA 영입)을 다 한 뒤의 내 선발 후보·로스터(IR 포함). others = [(팀 이름, 로스터)]. sps = 정규시즌 끝까지.
+    cap = IR 밖 자리 수: IR 선수가 복귀하면 넘치는 만큼 방출한 뒤의 점수로 비교(안 하면 벤치가 두꺼운 것처럼 부풀려짐).
+    상대도 크게 손해 보지 않는 것(TRADE_HURT)만. OUT·SUSP·IR 선수는 넣지 않는다.
     keep = 보내지 않을 내 선수 id(재편안으로 데려올 FA, 빈자리 채우기로 내보낼 선수 — 화면의 다른 계획과 겹치지 않게).
     ponytail: 1:1만, 다른 팀 사정(그 팀의 다른 거래)은 모른다."""
     ok = lambda p: p.injuryStatus not in ("OUT", "SUSPENSION") and p.lineupSlot != "IR"
     fits = lambda ros_, out, inn: inn.position not in limits or sum(
         p.position == inn.position for p in ros_ if p is not out) < limits[inn.position]
-    base = simulate(mine, sps, slots, today_sp).total
-    ideas = []
-    for name, their_roster in others:
-        theirs = [p for p in their_roster if p.lineupSlot != "IR"]
+    memo = {}  # (날짜, 그날 뛰는 선수들) → 선발 점수. 교환 대상이 안 뛰는 날은 다시 계산하지 않는다
+
+    def total(r):
+        t = 0
+        for sp in sps:
+            on = [p for p in r if str(sp) in p.schedule]
+            k = (sp, frozenset(p.playerId for p in on))
+            if k not in memo:
+                memo[k] = simulate(on, (sp,), slots, today_sp).total
+            t += memo[k]
+        return t
+    swap = lambda r, out, inn: [p for p in r if p is not out] + [inn]
+    over = lambda r: max(0, len(r) - cap) if cap else 0
+
+    def exact(r):  # 가치 하위 5명 중 방출 조합을 다 해 보고 최선
+        return max(total([p for p in r if p not in d]) for d in combinations(sorted(r, key=ros)[:5], over(r)))
+    base, ideas = total(my_roster), []
+    for name, theirs in others:
         for x in (p for p in mine if ok(p) and p.playerId not in keep):
             for y in filter(ok, theirs):
-                if not (1 - TRADE_FAIR) * ros(y) <= ros(x) <= ros(y) / (1 - TRADE_FAIR):
-                    continue  # 가치가 비슷한 선수끼리만(상대가 손해로 느끼지 않게, 나도 손해 보지 않게)
-                if not (fits(my_roster, x, y) and fits(their_roster, y, x)):
+                if not (1 - TRADE_FAIR) * ros(y) <= ros(x) <= (1 + TRADE_GIVE) * ros(y):
+                    continue
+                if not (fits(my_roster, x, y) and fits(theirs, y, x)):
                     continue  # 리그 포지션 인원 제한
-                g = simulate([p for p in mine if p is not x] + [y], sps, slots, today_sp).total - base
+                g = total(swap(my_roster, x, y)) - base
                 if g > MIN_GAIN:
-                    ideas.append((g, x, y, name))
+                    ideas.append((g, x, y, name, theirs))
     ideas.sort(key=lambda t: t[0], reverse=True)
+    good, base = [], exact(my_roster) if ideas else 0
+    for _, x, y, name, theirs in ideas[:30]:  # ponytail: 방출 전 이득 상위 30개만 정밀 계산(속도). 놓치는 안이 보이면 늘리기
+        h = total(swap(theirs, y, x)) - total(theirs)
+        if h >= -TRADE_HURT and (g := exact(swap(my_roster, x, y)) - base) > MIN_GAIN:
+            good.append((g, x, y, name, h))
+    good.sort(key=lambda t: t[0], reverse=True)
     out, used = [], set()
-    for t in ideas:  # 같은 선수가 여러 안에 겹치지 않게
+    for t in good:  # 같은 선수가 여러 안에 겹치지 않게
         if t[1].playerId not in used and t[2].playerId not in used:
             out.append(t)
             used |= {t[1].playerId, t[2].playerId}
@@ -536,8 +566,10 @@ def analyze(roster, opp_roster, fas, slots, limits, ir_slots, today_sp, week_end
               # IR '방출'은 이번 주에 실제로 할 교체(재편안 이번 주·빈자리 채우기)의 방출 선수만(다음 주 교체를 지금 하라고 하지 않게)
               ir=ir_plan(roster, ir_slots, drops={m[1].playerId for m in now} | {m[1].playerId for m in stream.moves}, cut=cut),
               ir_slots=ir_slots, cut=cut, add_sp=add_sp,
-              trades=trade_ideas(after, [p for p in roster if p.lineupSlot == "IR"] + after, others, sps, slots, today_sp, limits,
-                                 keep={m[0].playerId for m in moves} | {m[1].playerId for m in stream.moves}))
+              trades=trade_ideas(after, [p for p in roster if p.lineupSlot == "IR"] + after, others,
+                                 range(start, final_sp + 1), slots, today_sp, limits,
+                                 keep={m[0].playerId for m in moves} | {m[1].playerId for m in stream.moves},
+                                 cap=None if bench is None else len(slots) + bench))
 
 
 UPD_JS = r"""
@@ -828,10 +860,10 @@ def render(league_name, standings, me, box, opp, a):
         trade = ("<ol class=moves>"
                  + "".join(f"<li><span class=when>{e(name)}{'<small>이번 주 상대</small>' if name == vs else ''}</span>"
                            f"<div class=pair>{card('보내기', x, 'out')}<span class=arrow aria-hidden=true>⇄</span>"
-                           f"{card('받기', y, 'in')}</div><span class=gain>+{g:.0f}<small>{a.days}일 선발 점수</small></span></li>"
-                           for g, x, y, name in a.trades)
-                 + f"</ol><p class=note>가치 비슷한(차이 {TRADE_FAIR:.0%} 이내) 1:1, 내 이득 큰 순 · 가치: "
-                 + ", ".join(f"{e(x.name)} {ros(x):.1f} / {e(y.name)} {ros(y):.1f}" for _, x, y, _ in a.trades) + "</p>")
+                           f"{card('받기', y, 'in')}</div><span class=gain>+{g:.0f}<small>정규시즌 끝까지</small><small>상대 {h:+.0f}</small></span></li>"
+                           for g, x, y, name, h in a.trades)
+                 + f"</ol><p class=note>1:1, 내 이득 큰 순 · 플레이오프 제외 · 부상 복귀 뒤 인원 기준 · 상대 손해 {TRADE_HURT}점 이내 · 가치: "
+                 + ", ".join(f"{e(x.name)} {ros(x):.1f} / {e(y.name)} {ros(y):.1f}" for _, x, y, *_ in a.trades) + "</p>")
     else:
         trade = "<p class=lead>추천할 트레이드 없음</p>"
 
@@ -1030,7 +1062,7 @@ def main():
              next_start=today + timedelta(days=week_end - today_sp + 1),
              first=first, locked=today_sp in first and first[today_sp] <= datetime.now())
     a = analyze(me.roster, opp.roster if opp else [], fas, slots, limits, counts.get("13", 0),
-                today_sp, week_end, league.finalScoringPeriod, scores, acq,
+                today_sp, week_end, season_end(st["scheduleSettings"], league.finalScoringPeriod, today_sp), scores, acq,
                 others=[(t.team_name, t.roster) for t in league.teams if t is not me], bench=counts.get("12", 0))
     a.yday = yesterday(league, me, opp, today_sp - 1) if opp and today_sp - 1 >= start else None
     out = HERE / "report.html"

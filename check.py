@@ -159,16 +159,25 @@ assert ab.stream.now == 2 and len(ab.stream.moves) <= 4 and all(m[1] not in (c2,
 # 트레이드 제안: 상대 팀은 PG가 없고 C가 둘(C 자리 1개), 나는 C가 1일만 뛰고 PG가 둘(PG 자리 1개) → W(PG 10) ⇄ OC2(C 10)는 서로 이득
 oc1, oc2 = P("OC1", 30, ["C"], sps), P("OC2", 10, ["C"], sps)
 tr = report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {})
-# W ⇄ OC2(10 ⇄ 10): 나 +50(빈 C 자리 2~6일). G1 ⇄ OC1(30 ⇄ 30): 나 +40. 상대 팀 이득은 따지지 않는다(사용자 요청)
-assert [(x.name, y.name, n, g) for g, x, y, n in tr] == [("W", "OC2", "친구팀", 50), ("G1", "OC1", "친구팀", 40)], tr
-assert [(x.name, y.name) for _, x, y, _ in report.trade_ideas(roster, roster, [("친구팀", [P("OPG", 40, ["PG"], sps), oc2])], sps, slots, 1, {})] == [("W", "OC2")], "상대가 손해여도 가치가 비슷하면 냄"
+# W ⇄ OC2(10 ⇄ 10): 나 +50(빈 C 자리 2~6일). G1 ⇄ OC1(30 ⇄ 30): 나 +40. 상대도 이득
+assert all(t[4] > 0 for t in tr) and [(x.name, y.name, n, g) for g, x, y, n, _ in tr] == [("W", "OC2", "친구팀", 50), ("G1", "OC1", "친구팀", 40)], tr
+assert [(x.name, y.name) for _, x, y, *_ in report.trade_ideas(roster, roster, [("친구팀", [P("OPG", 40, ["PG"], sps), oc2])], sps, slots, 1, {})] == [], "상대 손해가 TRADE_HURT(50)보다 크면 안 냄"
 assert report.trade_ideas(roster, roster, [("친구팀", [P("Star", 50, ["C"], sps), P("Star2", 50, ["C"], sps)])], sps, slots, 1, {}) == [], "가치 차이가 크면(내 선수 10~30 ⇄ 50) 안 냄"
-assert all(y.name != "OCh" for _, x, y, _ in report.trade_ideas(roster, roster, [("친구팀", [oc1, P("OCh", 10, ["C"], sps, injury="OUT", back=99)])], sps, slots, 1, {})), "OUT 선수는 안 넣음"
+assert all(y.name != "OCh" for _, x, y, *_ in report.trade_ideas(roster, roster, [("친구팀", [oc1, P("OCh", 10, ["C"], sps, injury="OUT", back=99)])], sps, slots, 1, {})), "OUT 선수는 안 넣음"
 assert report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {}, keep={"W", "G1"}) == [], "재편안·빈자리 채우기에 쓰는 선수는 보내지 않음"
-assert all(y.position != "C" or x.position == "C" for _, x, y, _ in report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {"C": 1})), "C 제한 1이면 C를 하나 더 받지 않음"
+assert all(y.position != "C" or x.position == "C" for _, x, y, *_ in report.trade_ideas(roster, roster, [("친구팀", [oc1, oc2])], sps, slots, 1, {"C": 1})), "C 제한 1이면 C를 하나 더 받지 않음"
 at = report.analyze(roster, [], [], slots, {}, 1, 1, 3, 6, others=[("<b>친구</b>", [oc1, oc2])])
 pt = report.render("우리리그", [me_t, other], me_t, None, None, at)
-assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안 (선택)</h2>" in pt and "&lt;b&gt;친구" in pt and "일 선발 점수</small>" in pt
+assert "<h2>IR 관리</h2>" not in pt and "<h2>트레이드 제안 (선택)</h2>" in pt and "&lt;b&gt;친구" in pt and "정규시즌 끝까지</small>" in pt
+# 자리 수(cap) 2: 바꾸기 전 PG 하나는 벤치, L(5) ⇄ C(5)면 PG 하나를 방출하고 C 자리를 채워 6일 × 5 = +30. 상대(C 둘)는 손해 없음
+pa, pb, pl = P("PA", 30, ["PG"], sps), P("PB", 30, ["PG"], sps), P("PL", 5, ["PG"], sps)
+tc = report.trade_ideas([pa, pb, pl], [pa, pb, pl], [("친구팀", [oc1, P("C5", 5, ["C"], sps)])], sps, ("PG", "C"), 1, {}, n=9, cap=2)
+assert ("PL", "C5", 30) in [(x.name, y.name, g) for g, x, y, *_ in report.trade_ideas([pl], [pa, pb, pl], [("친구팀", [oc1, P("C5", 5, ["C"], sps)])], sps, ("PG", "C"), 1, {}, cap=2)] and tc[0][0] == 180, tc
+# 벤치 셋째 PG를 똑같은 PG로 바꾸는 건 어차피 방출이라 이득 0 → 안 냄
+assert report.trade_ideas([pl], [pa, pb, pl], [("친구팀", [P("P6", 5, ["PG"], sps)])], sps, ("PG", "C"), 1, {}, cap=2) == []
+# 플레이오프 제외: 20·21번(1주씩)·22번(2주) = 4주를 뺀 날, 이미 플레이오프면 시즌 끝
+sch = {"matchupPeriodCount": 19, "matchupPeriods": {"19": [19], "20": [20], "21": [21], "22": [22, 23]}}
+assert [report.season_end(sch, 167, d) for d in (73, 139, 140)] == [139, 139, 167]
 
 # 상대가 있고 지는 중: 이번 매치업용 추천은 웨이버 제외, IR 복귀 안내
 ir = P("IRback", 25, ["PG"], sps, slot="IR")
